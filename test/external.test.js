@@ -282,3 +282,32 @@ test('page: Films and Wine sections, escaped, and absent when off', () => {
   assert.ok(validateSubmission(submission));
   assert.equal(validateSubmission({ review: { ...submission.review, sources: { ...base, movies, wine } } }).review.sources.wine.current.bottles, 2);
 });
+
+test('portfolio: a regular app source with its own page section and a percent-only email line', async () => {
+  const config = loadConfig({ PORTFOLIO_API_URL: 'https://p.example/', PORTFOLIO_SUMMARY_TOKEN: 'tp' });
+  assert.deepEqual(config.sources.portfolio, { url: 'https://p.example', token: 'tp' });
+  const base = { macros: { status: 'disabled' }, workouts: { status: 'disabled' }, spending: { status: 'disabled' }, checklist: { status: 'disabled' }, planner: { status: 'disabled' } };
+  const portfolio = { status: 'ok', asOf: '2026-12-06', partialWeek: false,
+    current: { since: '2026-11-29', netWorth: 1234567.89, change: -20500, changePct: -1.63, deposits: 5000, accountsAddedOrClosed: 0, market: -25500, income: 12,
+      assets: 1500000, liabilities: 265432.11, byCategory: [], byAssetClass: [],
+      movers: [{ name: 'Brokerage <b>', institution: 'X', category: 'Taxable', source: 'manual', value: 800000, change: -18000 }] },
+    previous: null, monthToDate: { since: '2026-11-30', netWorth: 1234567.89, change: 4000, changePct: 0.33, deposits: 0, accountsAddedOrClosed: 0, market: 4000, income: 0 },
+    quality: { accounts: 9, manualAccounts: 4, manualSharePct: 41.2, staleManual: [{ name: 'House', value: 500000, lastValued: '2026-09-01', daysOld: 96 }], staleLinked: [], staleValue: 500000,
+      connectionProblems: [{ institution: 'Fidelity', status: 'login_required' }] } };
+  const review = { week: WEEK, generatedAt: '2026-12-06T23:00:00Z', narrative: null, sources: { ...base, portfolio } };
+  const html = renderPage(review);
+  assert.match(html, /<h2>Portfolio<\/h2>/);
+  assert.match(html, /\$1,234,568/);
+  assert.match(html, /−\$20,500/);
+  assert.match(html, /−1\.63%/);
+  assert.match(html, /\+\$5,000 deposits/);
+  assert.match(html, /1 account has no recent value \(\$500,000 in all\)/);
+  assert.match(html, /Needs reconnecting: Fidelity/);
+  assert.match(html, /Brokerage &lt;b&gt; <span class="tag">manual<\/span>/);
+  assert.match(html, /Budget sheet are the definitive ones/);
+  // The email line gives the direction only, never an amount.
+  assert.deepEqual(headlines(review), ['Portfolio: −1.6% on the week']);
+  assert.doesNotMatch(renderPage({ ...review, sources: { ...base } }), /Portfolio/);
+  assert.match(renderPage({ ...review, sources: { ...base, portfolio: { status: 'no-data', firstDay: null } } }), /no values for this week/);
+  assert.equal(validateSubmission({ review: { week: { start: WEEK.start, end: WEEK.end }, generatedAt: review.generatedAt, sources: { ...base, portfolio } } }).review.sources.portfolio.asOf, '2026-12-06');
+});

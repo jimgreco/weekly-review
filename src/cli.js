@@ -318,7 +318,9 @@ async function main() {
     console.error(`Week ${week.start}: ${statuses.join(', ')}`);
     if (review.history) {
       // A site source that isn't set up, or a week older than the Letterboxd diary on hand, is not a gap.
-      const expected = (app, w) => w.status === 'ok' || (SITE_APPS.includes(app) && ['disabled', 'out-of-range'].includes(w.status));
+      const expected = (app, w) => w.status === 'ok' || (SITE_APPS.includes(app) && ['disabled', 'out-of-range'].includes(w.status))
+        // Portfolio is optional, and has no values before the day it was first set up.
+        || (app === 'portfolio' && ['disabled', 'no-data'].includes(w.status));
       const gaps = APPS.flatMap((app) => review.history.sources[app].filter((w) => !expected(app, w)).map((w) => `${app}@${w.week}=${w.status}`));
       console.error(`History: ${review.history.weeks.length} weeks${gaps.length ? `; not ok: ${gaps.join(', ')}` : ', all ok'}`);
     }

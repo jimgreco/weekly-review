@@ -192,6 +192,31 @@ function wine(s) {
     ${bought ? `<h3>Bought</h3><ul class="list">${bought}</ul>` : ''}`;
 }
 
+function portfolio(s) {
+  if (s?.status === 'no-data') return '<p class="muted">Portfolio has no values for this week.</p>';
+  if (s?.status !== 'ok') return unavailable('Portfolio', s);
+  const c = s.current;
+  const q = s.quality ?? {};
+  const pct = (p) => (p == null ? '' : `${signed(p, 2, '%')}`);
+  const delta = (n) => (n == null ? '—' : `${n < 0 ? '−' : n > 0 ? '+' : ''}${money(n)}`);
+  const stale = [...(q.staleManual ?? []), ...(q.staleLinked ?? [])];
+  const problems = (q.connectionProblems ?? []).map((p) => p.institution).filter(Boolean);
+  const movers = (c.movers ?? []).slice(0, 6).map((m) => `
+    <tr><td>${esc(m.name)}${m.source === 'manual' ? ' <span class="tag">manual</span>' : ''}</td>
+    <td class="num">${money(m.value)}</td><td class="num">${delta(m.change)}</td></tr>`).join('');
+  return `
+    <p class="muted">Day-to-day estimate from Portfolio as of ${esc(s.asOf)}${s.partialWeek ? ' (week in progress)' : ''}. The month-end figures in the Budget sheet are the definitive ones.</p>
+    ${stale.length ? `<p class="warn">${stale.length} ${stale.length === 1 ? 'account has' : 'accounts have'} no recent value (${money(q.staleValue)} in all), so this total may be off.</p>` : ''}
+    ${problems.length ? `<p class="warn">Needs reconnecting: ${problems.map(esc).join(', ')}.</p>` : ''}
+    <div class="stats">
+      ${stat('Net worth', money(c.netWorth))}
+      ${stat('This week', delta(c.change), esc(pct(c.changePct)))}
+      ${stat('Market', delta(c.market), c.deposits ? `${delta(c.deposits)} deposits` : '')}
+      ${s.monthToDate ? stat('Month to date', delta(s.monthToDate.change), esc(pct(s.monthToDate.changePct))) : ''}
+    </div>
+    ${movers ? `<table class="table"><thead><tr><th>Moved most</th><th class="num">Value</th><th class="num">Change</th></tr></thead><tbody>${movers}</tbody></table>` : ''}`;
+}
+
 // Sources added later: older reviews don't have them, and a site that hasn't
 // been given their settings reports "disabled". Neither gets an empty section.
 const optional = (source) => source && source.status !== 'disabled';
@@ -369,6 +394,7 @@ ${commitmentSections(commitments, decideHref)}
 ${s.journal ? `<section><h2>Journal</h2>${section('Journal', journal, s.journal)}</section>` : ''}
 ${optional(s.movies) ? `<section><h2>Films</h2>${section('Letterboxd', movies, s.movies)}</section>` : ''}
 ${optional(s.wine) ? `<section><h2>Wine</h2>${section('CellarTracker', wine, s.wine)}</section>` : ''}
+${optional(s.portfolio) ? `<section><h2>Portfolio</h2>${section('Portfolio', portfolio, s.portfolio)}</section>` : ''}
 <footer>Generated ${esc(new Date(review.generatedAt).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }))}${archiveHref ? ` · <a href="${esc(archiveHref)}">Past weeks</a>` : ''}</footer>
 </main></body></html>`;
 }
@@ -433,6 +459,8 @@ export function headlines(review) {
     journal: (j) => `Journal: ${j.current.entries} ${j.current.entries === 1 ? 'entry' : 'entries'} on ${j.current.daysWithEntries} days`,
     movies: (m) => `Films: ${m.current.count} watched${m.current.avgRating != null ? `, average ${fmt(m.current.avgRating, 1)}/5` : ''}`,
     wine: (w) => `Wine: ${w.current.bottles} ${w.current.bottles === 1 ? 'bottle' : 'bottles'} opened, ${w.current.purchasedBottles} bought`,
+    // The email carries the direction only; amounts stay on the private page.
+    portfolio: (p) => `Portfolio: ${p.current.changePct == null ? 'no change figure' : `${signed(p.current.changePct, 1, '%')} on the week`}${p.partialWeek ? ' so far' : ''}`,
   };
   const out = [];
   for (const [key, line] of Object.entries(lines)) {
