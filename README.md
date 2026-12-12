@@ -39,6 +39,7 @@ The Mac step adds a `## Beyond the apps` section: what the owner built in Claude
 | Week of Us | tasks done, stuck (carried over at least twice) and overdue; next week's tasks and priorities, meals and logistics |
 | Journal | counts, mood and tags, plus the text of the week's non-private entries. The text is for the narrative only: the site stores and shows counts, and the 8-week history carries counts only. |
 
+| Portfolio | net worth at the week's close, the change split into deposits, accounts added or closed and market movement, month to date, the biggest movers, and which values are stale. The day-to-day estimate; the Budget sheet's month-ends, read through the Sheets connector, are the definitive figures. |
 | Letterboxd (`movies`) | films logged in the diary that week: date, title, year, rating, rewatch, liked, the start of a review; counts and average rating against last week |
 | CellarTracker (`wine`) | bottles opened (wine, vintage, colour, varietal, region, value, note) bottles bought (quantity, price) and his tasting notes (score, text, and whether the wine came from the cellar), with totals against last week |
 

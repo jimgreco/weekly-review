@@ -43,7 +43,7 @@ Where the app has a read path (`store.read()`, a plain `SELECT`), use it.
 200 Content-Type: application/json, Cache-Control: no-store
 {
   "version": 1,
-  "app": "macros" | "workouts" | "spending" | "checklist" | "planner" | "journal",
+  "app": "macros" | "workouts" | "spending" | "checklist" | "planner" | "journal" | "portfolio",
   "week": {"start": "2026-11-02", "end": "2026-11-08"},
   "generatedAt": "<ISO-8601>",
   "data": { ... }
@@ -60,10 +60,12 @@ Where the app has a read path (`store.read()`, a plain `SELECT`), use it.
 | checklist | `src/sources/checklist.js` → `collectChecklist` |
 | planner | `src/sources/planner.js` → `collectPlanner` |
 | journal | `jimgreco/journal` README, "Weekly summary" (new; no earlier direct-database version) |
+| portfolio | `jimgreco/portfolio_tracker` `webapp/app.py` → `weekly_summary_data` (new; no earlier direct-database version) |
 
 - **Macrovana:** `sleepScore`, `readinessScore`, `avgSteps` and `change.sleepScore` are always `null`, and `oura_documents` is never read. Oura's API agreement forbids passing Oura data, or values derived from it, to any AI/ML model, and the routine hands this payload to Claude. See macros `AGENTS.md`.
 - **Macrovana sleep (additive, 2026-11):** `current/previous.sleepNights` (nights with logged sleep) and `avgSleepHours` (mean hours on those nights, 1 dp), plus `change.avgSleepHours`. They come only from live `sleep_entries` with source `healthkit` or `manual` and no Oura document link: Apple Health and manual sleep, which Macrovana already treats as AI-eligible. When direct Oura is connected, Macrovana drops Oura-app sleep that arrives through Apple Health, so these reflect other sources (Apple Watch, manual) unless Oura is disconnected.
 - **Macrovana Apple Health metrics (additive, 2026-11):** `current/previous.health` = `{ daysWithData, avgSteps, avgActiveEnergyKcal, avgExerciseMinutes, avgRestingHeartRate, avgHrvMs, latestVo2Max, avgDistanceMiles, avgFlightsClimbed, avgWalkingSpeedMph, avgHeartRateBpm, avgLowestHeartRateBpm, avgRespiratoryRate, avgOxygenSaturationPct }` from Apple Health daily values (`health_daily_metrics`, source `healthkit`), plus `change.health = { avgSteps, avgRestingHeartRate, avgHrvMs, avgDistanceMiles, avgHeartRateBpm }`. `health` is null when the account hasn't turned on Activity/Heart read access. The top-level `avgSteps` stays the always-null Oura slot.
+- **Portfolio:** `data` = `{status: "ok", asOf, partialWeek, current, previous, monthToDate, quality}`. `asOf` is the week's Sunday, or today for a week in progress (`partialWeek: true`). `current`, `previous` and `monthToDate` are each `{since, netWorth, change, changePct, deposits, accountsAddedOrClosed, market, income}`: the change from the close of `since` (the Sunday before the week, the Sunday before that, the last day of the previous month), with `market = change - deposits - accountsAddedOrClosed`. `current` also has `assets`, `liabilities`, `byCategory` and `byAssetClass` (`[{name, value, change}]`) and `movers` (up to 8 accounts by absolute change: `{name, institution, category, source: "plaid" | "manual", value, change}`). `quality` = `{accounts, manualAccounts, manualSharePct, staleManual, staleLinked, staleValue, connectionProblems}`: a manual account is stale after 35 days without a recorded value, a linked one after 3 days without a sync (`[{name, institution, category, value, lastValued, daysOld}]`). A week before the first recorded value, or in the future, is `{status: "no-data", firstDay}`.
 - Rounding follows `src/stats.js`: `round(v, d) = Math.round(v * 10**d) / 10**d`, which rounds half up and is not banker's rounding. Python ports must reproduce this.
 - When the user is unknown, `data` is `{"status": "no-account"}` with HTTP 200. That way a misconfigured email shows up in the review instead of looking like an outage.
 - Internal errors return `500 {"error":"internal"}`, with no stack traces or SQL in the body.
