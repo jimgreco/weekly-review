@@ -261,6 +261,16 @@ A monthly routine keeps the homes in Portfolio current from Zillow (`routine/HOM
 
 To stop it, disable the routine, or remove `HOME_VALUES_WRITE` from `portfolio.env`.
 
+## 8c. Watch values (optional)
+
+A monthly routine keeps the watches in Portfolio current from public market prices (`routine/WATCH_VALUES.md`). It needs §8 first.
+
+1. **Portfolio app:** follow `deploy/RUNBOOK.md` §8 in `jimgreco/portfolio_tracker`: apply migration `003_watches.sql`, set `WATCH_VALUES_WRITE=true` in `portfolio.env` and recreate the service. In the app, add each watch as a holding of a manual account with its **Brand**, **Reference**, a quantity and a first price; put the dial and bracelet in its name when they matter (for example "Datejust 31, MOP diamond dial, Jubilee").
+2. **Check:** `node --env-file=.env src/cli.js watches list` on the Mac prints the watches with their references.
+3. **Routine** (claude.ai/code): a new routine in the `weekly-review` environment, repository `jimgreco/weekly-review`, monthly (for example the 3rd of the month), prompt "Follow routine/WATCH_VALUES.md in this repository exactly.", tools Bash, Read, Write, WebSearch and WebFetch, no connectors.
+
+To stop it, disable the routine, or remove `WATCH_VALUES_WRITE` from `portfolio.env`.
+
 ## 9. Reminders (optional)
 
 The review reads what was completed, added and left overdue in Apple Reminders. It needs §6 (the Task Sidekick link) and nothing else here: the site reads the iPhone's snapshot with `TASKS_API_URL` and `TASKS_COMMITMENTS_TOKEN`, and the cloud environment needs no change.
