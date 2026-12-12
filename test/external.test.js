@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../src/config.js';
@@ -13,7 +13,7 @@ import { headlines, renderPage } from '../src/render.js';
 import { weekRange } from '../src/week.js';
 import {
   createExternalSources, csvRecords, exportDate, parseConsumed, parseCsv, parseLetterboxdFeed,
-  parsePurchases, summarizeMovies, summarizeWine,
+  parsePurchases, parseTastingNotes, summarizeMovies, summarizeWine,
 } from '../src/external.js';
 
 const WEEK = weekRange('2026-11-30');
@@ -75,12 +75,17 @@ test('letterboxd: summarises the week against the one before', () => {
 const CONSUMED = `"iConsumed","iWine","Type","Consumed","Size","ShortType","Value","ConsumptionNote","Vintage","Wine","Country","Region","Color","Varietal","MasterVarietal"\r
 "1","10","Drank from my cellar","12/2/2026","750ml","Drank","85.5","With ""the"" roast,\nvery good","2016","Produttori del Barbaresco Barbaresco","Italy","Piedmont","Red","Nebbiolo","Nebbiolo"\r
 "2","11","Drank from my cellar","12/5/2026","750ml","Drank","","","1001","Krug Champagne Grande Cuvée","France","Champagne","White - Sparkling","Champagne Blend","Champagne Blend"\r
-"3","12","Drank from my cellar","11/25/2026","750ml","Drank","40","","2020","Some Riesling","Germany","Mosel","White","Riesling","Riesling"\r
+"3","12","Drank from my cellar","11/25/2026","750ml","Drank","40.0041","","2020","Some Riesling","Germany","Mosel","White","Riesling","Riesling"\r
 "4","13","Drank from my cellar","","750ml","Drank","40","","2020","Undated","Germany","Mosel","White","Riesling","Riesling"\r
 `;
 const PURCHASES = `"iWine","iPurchase","PurchaseDate","StoreName","Price","Quantity","Vintage","Wine","Country","Region","Color","Varietal"
 "20","1","12/3/2026","A Shop","60","6","2022","Henri Germain Meursault","France","Burgundy","White","Chardonnay"
 "21","2","11/24/2026","A Shop","$1,200.00","1","2019","Big Bottle","France","Bordeaux","Red","Cabernet"
+`;
+const NOTES = `"iNote","iWine","Type","Vintage","Wine","Country","Region","Varietal","TastingDate","Rating","TastingNotes","fLikeIt"
+"1","10","Red","2016","Produttori del Barbaresco Barbaresco","Italy","Piedmont","Nebbiolo","12/2/2026","93","Roses and tar. Needs air.","True"
+"2","99","White","2019","A Restaurant Chablis","France","Burgundy","Chardonnay","12/4/2026","","Tight and salty, by the glass.","False"
+"3","98","Red","2010","Old One","Italy","Tuscany","Sangiovese","11/26/2026","88","Fading.",""
 `;
 
 test('cellartracker: parses the CSV exports', () => {
@@ -91,7 +96,7 @@ test('cellartracker: parses the CSV exports', () => {
   assert.equal(exportDate(''), null);
   const consumed = parseConsumed(CONSUMED);
   assert.equal(consumed.length, 3, 'a row without a date is dropped');
-  assert.deepEqual(consumed[0], { date: '2026-12-02', wine: 'Produttori del Barbaresco Barbaresco', vintage: 2016, color: 'Red',
+  assert.deepEqual(consumed[0], { date: '2026-12-02', iwine: '10', wine: 'Produttori del Barbaresco Barbaresco', vintage: 2016, color: 'Red',
     varietal: 'Nebbiolo', country: 'Italy', region: 'Piedmont', size: '750ml', how: 'Drank', value: 85.5, note: 'With "the" roast,\nvery good' });
   assert.equal(consumed[1].vintage, null, '1001 is non-vintage');
   assert.equal(consumed[1].value, null);
@@ -109,7 +114,27 @@ test('cellartracker: summarises bottles opened and bought', () => {
   assert.equal(s.current.purchasedBottles, 6);
   assert.equal(s.current.purchaseSpend, 360);
   assert.deepEqual(s.current.wines.map((w) => w.date), ['2026-12-02', '2026-12-05']);
-  assert.deepEqual(s.previous, { bottles: 1, value: 40, purchasedBottles: 1, purchaseSpend: 1200 });
+  assert.ok(!('iwine' in s.current.wines[0]) && !('iwine' in s.current.purchases[0]));
+  // Without the tasting-notes export, notes are unknown rather than none.
+  assert.deepEqual([s.current.tastingNotes, s.current.tastedElsewhere, s.current.notes], [null, null, null]);
+  assert.deepEqual(s.previous, { bottles: 1, value: 40, purchasedBottles: 1, purchaseSpend: 1200, tastingNotes: null, tastedElsewhere: null });
+});
+
+test('cellartracker: tasting notes, including wines that never were in the cellar', () => {
+  const notes = parseTastingNotes(NOTES);
+  assert.deepEqual(notes[1], { date: '2026-12-04', iwine: '99', wine: 'A Restaurant Chablis', vintage: 2019, color: 'White', varietal: 'Chardonnay',
+    country: 'France', region: 'Burgundy', score: null, liked: false, note: 'Tight and salty, by the glass.' });
+  assert.equal(notes[2].liked, null);
+  const s = summarizeWine({ consumed: parseConsumed(CONSUMED), purchases: parsePurchases(PURCHASES), notes }, WEEK, PREV);
+  assert.equal(s.current.bottles, 2, 'a note is not a bottle opened');
+  assert.deepEqual([s.current.tastingNotes, s.current.tastedElsewhere], [2, 1]);
+  assert.deepEqual(s.current.notes.map((n) => [n.wine, n.score, n.liked, n.fromCellar]), [
+    ['Produttori del Barbaresco Barbaresco', 93, true, true],
+    ['A Restaurant Chablis', null, false, false],
+  ]);
+  assert.ok(!('iwine' in s.current.notes[0]));
+  assert.deepEqual([s.previous.tastingNotes, s.previous.tastedElsewhere], [1, 1]);
+  assert.ok(!('notes' in s.previous));
 });
 
 const TOKEN = 'ingest-token-ingest-token-123';
@@ -129,6 +154,7 @@ test('site: serves movies and wine in the weekly-summary envelope, from one down
   const seen = [];
   let clock = Date.parse('2026-12-06T23:00:00Z');
   let down = false;
+  let notesBody = NOTES;
   const fetchImpl = async (url, init) => {
     seen.push(url);
     assert.equal(init.redirect, 'error');
@@ -138,6 +164,7 @@ test('site: serves movies and wine in the weekly-summary envelope, from one down
     assert.equal(q.get('User'), 'me');
     assert.equal(q.get('Password'), 'p@ss word');
     assert.equal(q.get('Format'), 'csv');
+    if (q.get('Table') === 'Notes') return notesBody === null ? reply('<html>no</html>') : reply(notesBody);
     return reply(q.get('Table') === 'Consumed' ? CONSUMED : PURCHASES);
   };
   const external = createExternalSources(config, { fetchImpl, now: () => clock });
@@ -160,7 +187,8 @@ test('site: serves movies and wine in the weekly-summary envelope, from one down
   // The history weeks are answered from the stored copy.
   await get('wine', '2026-11-23');
   await get('movies', '2026-11-23');
-  assert.equal(seen.length, 3, 'one feed and two tables, once');
+  assert.equal(seen.length, 4, 'one feed and three tables, once');
+  assert.equal(wine.data.current.tastedElsewhere, 1);
 
   // Later, with both sites down: the stored copy, flagged stale, and no password in any error.
   clock += 7 * 60 * 60 * 1000;
@@ -173,12 +201,31 @@ test('site: serves movies and wine in the weekly-summary envelope, from one down
   assert.deepEqual(failed, { status: 'error', error: 'CellarTracker: request failed' });
   assert.equal((await fresh('movies', '2026-11-30')).error, 'Letterboxd: request failed');
 
+  // An unreadable tasting-notes export costs only the notes.
+  down = false;
+  notesBody = null;
+  const partial = await createExternalSources({ ...config, dataDir: await mkdtemp(path.join(tmpdir(), 'wr-ext-')) }, { fetchImpl, now: () => clock })('wine', '2026-11-30');
+  assert.deepEqual([partial.status, partial.current.bottles, partial.current.notes], ['ok', 2, null]);
+
   // Not set up on the site: disabled, and nothing is fetched.
   const before = seen.length;
   const off = createExternalSources({ dataDir }, { fetchImpl });
   assert.deepEqual(await off('movies', '2026-11-30'), { status: 'disabled' });
   assert.deepEqual(await off('wine', '2026-11-30'), { status: 'disabled' });
   assert.equal(seen.length, before);
+});
+
+test('cellartracker: a stored copy from before tasting notes is downloaded again', async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'wr-ext-'));
+  await mkdir(path.join(dataDir, 'external'));
+  const clock = Date.parse('2026-12-06T23:00:00Z');
+  await writeFile(path.join(dataDir, 'external', 'cellartracker.json'), JSON.stringify({ fetchedAt: new Date(clock - 60000).toISOString(), user: 'me', consumed: [], purchases: [] }));
+  let calls = 0;
+  const fetchImpl = async (url) => { calls += 1; const table = new URL(url).searchParams.get('Table'); return reply(table === 'Notes' ? NOTES : table === 'Consumed' ? CONSUMED : PURCHASES); };
+  const external = createExternalSources({ dataDir, cellartrackerUser: 'me', cellartrackerPassword: 'p' }, { fetchImpl, now: () => clock });
+  assert.equal((await external('wine', '2026-11-30')).current.tastingNotes, 2);
+  await external('wine', '2026-11-23');
+  assert.equal(calls, 3);
 });
 
 test('letterboxd: entries that scroll out of the feed are kept', async () => {
@@ -213,7 +260,7 @@ test('routine: reads movies and wine from the review site', async () => {
 test('page: Films and Wine sections, escaped, and absent when off', () => {
   const base = { macros: { status: 'disabled' }, workouts: { status: 'disabled' }, spending: { status: 'disabled' }, checklist: { status: 'disabled' }, planner: { status: 'disabled' } };
   const movies = summarizeMovies(parseLetterboxdFeed(FEED.replace('filmTitle>Thief', 'filmTitle>Thief &lt;script&gt;')), WEEK, PREV);
-  const wine = summarizeWine({ consumed: parseConsumed(CONSUMED), purchases: parsePurchases(PURCHASES) }, WEEK, PREV);
+  const wine = summarizeWine({ consumed: parseConsumed(CONSUMED), purchases: parsePurchases(PURCHASES), notes: parseTastingNotes(NOTES) }, WEEK, PREV);
   const review = { week: WEEK, generatedAt: '2026-12-06T23:00:00Z', narrative: null, sources: { ...base, movies, wine } };
   const html = renderPage(review);
   assert.match(html, /<h2>Films<\/h2>/);
@@ -222,6 +269,10 @@ test('page: Films and Wine sections, escaped, and absent when off', () => {
   assert.match(html, /<h2>Wine<\/h2>/);
   assert.match(html, /2016 Produttori del Barbaresco Barbaresco/);
   assert.match(html, /6 × 2022 Henri Germain Meursault/);
+  assert.match(html, /<h3>Tasting notes<\/h3>/);
+  assert.match(html, /2019 A Restaurant Chablis <span class="tag">not from the cellar<\/span>/);
+  assert.match(html, /93 points/);
+  assert.match(html, /Roses and tar\. Needs air\./);
   assert.deepEqual(headlines(review), ['Films: 2 watched, average 4.3/5', 'Wine: 2 bottles opened, 6 bought']);
   const without = renderPage({ ...review, sources: { ...base, movies: { status: 'disabled' } } });
   assert.doesNotMatch(without, /Films|Wine/);
