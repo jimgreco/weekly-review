@@ -307,6 +307,13 @@ test('portfolio: a regular app source with its own page section and a percent-on
   assert.match(html, /Budget sheet are the definitive ones/);
   // The email line gives the direction only, never an amount.
   assert.deepEqual(headlines(review), ['Portfolio: −1.6% on the week']);
+  // A week when accounts were added: no change or percentage is shown as performance.
+  const setup = { ...review, sources: { ...base, portfolio: { ...portfolio, current: { ...portfolio.current, change: 4300000, changePct: 100.7, accountsAddedOrClosed: 4380000, market: -55000 } } } };
+  const setupHtml = renderPage(setup);
+  assert.match(setupHtml, /Market this week/);
+  assert.match(setupHtml, /Accounts added or closed/);
+  assert.doesNotMatch(setupHtml, /100\.7/);
+  assert.deepEqual(headlines(setup), ['Portfolio: accounts were added or closed this week, so there is no clean change figure']);
   assert.doesNotMatch(renderPage({ ...review, sources: { ...base } }), /Portfolio/);
   assert.match(renderPage({ ...review, sources: { ...base, portfolio: { status: 'no-data', firstDay: null } } }), /no values for this week/);
   assert.equal(validateSubmission({ review: { week: { start: WEEK.start, end: WEEK.end }, generatedAt: review.generatedAt, sources: { ...base, portfolio } } }).review.sources.portfolio.asOf, '2026-12-06');
