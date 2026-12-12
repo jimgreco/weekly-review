@@ -251,6 +251,16 @@ Net worth comes from two places. The Portfolio app (`jimgreco/portfolio_tracker`
 
 Without step 2 the routine reports `portfolio=disabled`, leaves the section off the page and still reads the Budget sheet.
 
+## 8b. Home values (optional)
+
+A monthly routine keeps the homes in Portfolio current from Zillow (`routine/HOME_VALUES.md`). It needs §8 first.
+
+1. **Portfolio app:** follow `deploy/RUNBOOK.md` §7 in `jimgreco/portfolio_tracker`: set `HOME_VALUES_WRITE=true` in `portfolio.env` and recreate the service. In the app, give each home an address the lookup can use: either name the account with its street address, or add a line `Address: <street, city, state>` to its notes.
+2. **Check:** `node --env-file=.env src/cli.js homes list` on the Mac prints the homes with their addresses.
+3. **Routine** (claude.ai/code): a new routine in the `weekly-review` environment, repository `jimgreco/weekly-review`, monthly (for example the 2nd of the month), prompt "Follow routine/HOME_VALUES.md in this repository exactly.", tools Bash, Read, Write, and the **Zillow** connector only.
+
+To stop it, disable the routine, or remove `HOME_VALUES_WRITE` from `portfolio.env`.
+
 ## 9. Reminders (optional)
 
 The review reads what was completed, added and left overdue in Apple Reminders. It needs §6 (the Task Sidekick link) and nothing else here: the site reads the iPhone's snapshot with `TASKS_API_URL` and `TASKS_COMMITMENTS_TOKEN`, and the cloud environment needs no change.

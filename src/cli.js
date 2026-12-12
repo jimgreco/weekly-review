@@ -17,6 +17,11 @@
 //   node src/cli.js evidence --start YYYY-MM-DD --end YYYY-MM-DD [--out evidence.json]
 //       Call Macrovana's and Rep, Mix, Burn's /api/checkin-evidence (1-31 days)
 //       with the weekly-summary tokens (or the proxy) and write both payloads.
+//   node src/cli.js homes list | set --id <account id> --value <dollars>
+//       The monthly home-value routine (routine/HOME_VALUES.md): list the homes in the
+//       Portfolio app with the address to look each up by, and record today's value
+//       for one. Portfolio's weekly-summary token (or the proxy); the app refuses a
+//       value more than 20% from the last one.
 //   node src/cli.js decisions pull [--out decisions.json] | push --file decisions.json
 //       On the owner's Mac: read or replace the decision register on the site (notes token).
 //   node src/cli.js publish --in review.json [--narrative narrative.md] [--commitments commitments.json] [--model id] [--send]
@@ -258,6 +263,42 @@ async function main() {
     return;
   }
 
+  if (command === 'homes') {
+    const { url, token } = config.sources.portfolio;
+    if (!url || (!token && !config.authViaProxy)) throw new Error('PORTFOLIO_API_URL and PORTFOLIO_SUMMARY_TOKEN (or AUTH_VIA_PROXY=1) are required');
+    const call = async (path, init = {}) => {
+      const response = await fetch(`${url}${path}`, {
+        ...init,
+        // X-Portfolio is the header the app requires on anything that writes.
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), Accept: 'application/json', 'X-Portfolio': '1', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+        redirect: 'error', signal: AbortSignal.timeout(30000),
+      });
+      const text = await response.text();
+      let body = null;
+      try { body = JSON.parse(text); } catch { /* not JSON */ }
+      if (response.status === 404 && !body?.error?.startsWith('not a home')) throw new Error('Portfolio returned 404 (home values off, or token mismatch)');
+      if (!response.ok) throw new Error(`Portfolio refused: ${body?.error ?? body?.detail ?? `HTTP ${response.status}`}`.slice(0, 300));
+      return body;
+    };
+    if (args[0] === 'list') {
+      const found = await call('/api/home-values');
+      if (!found || !Array.isArray(found.homes)) throw new Error('unexpected response shape');
+      await output(JSON.stringify(found, null, 2));
+      console.error(`${found.homes.length} homes as of ${found.asOf}`);
+      return;
+    }
+    if (args[0] === 'set') {
+      const id = option('--id');
+      const value = Number(option('--value'));
+      if (!/^\d{1,9}$/.test(id ?? '')) throw new Error('--id <account id> is required');
+      if (!Number.isFinite(value) || value <= 0) throw new Error('--value <dollars> must be a positive number');
+      const saved = await call(`/api/home-values/${id}`, { method: 'POST', body: JSON.stringify({ value }) });
+      console.log(`Recorded ${saved.value} for home ${saved.id} on ${saved.day} (was ${saved.previous})`);
+      return;
+    }
+    throw new Error('Usage: node src/cli.js homes <list | set --id <account id> --value <dollars>>');
+  }
+
   if (command === 'post') {
     const kind = option('--kind');
     const key = option('--key');
@@ -383,7 +424,7 @@ async function main() {
     return;
   }
 
-  console.error('Usage: node src/cli.js <collect|publish|render|link|post|posts|context|evidence|decisions|post-notes> [options]; see the top of src/cli.js');
+  console.error('Usage: node src/cli.js <collect|publish|render|link|post|posts|context|evidence|homes|decisions|post-notes> [options]; see the top of src/cli.js');
   process.exitCode = 2;
 }
 
