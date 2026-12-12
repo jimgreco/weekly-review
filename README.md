@@ -122,6 +122,7 @@ Every form post needs the session cookie (`SameSite=Lax`) plus a token derived f
 - `src/home.js` serves `/home` and `/decisions` for the signed-in owner.
 - `src/server.js` is the review site:
   - `POST /api/reviews` takes the ingest token, validates the review and stores it. It emails at most once per week, even if two posts race.
+  - `GET /api/reviews?week=<monday>` returns that week's narrative text to the routine (ingest token; never the private link). `collect` reads last week's into `lastReview`, so each review can follow up on the one before.
   - `GET /r/<monday>?t=…` and `GET /archive?t=…` serve HMAC-signed private pages.
   - `POST /r/<monday>/commitments?t=…` (form fields `id`, `decision` = `accept`, `decline` or `undo`) records a choice on one of the commitments that review proposed and redirects back to the page. It takes the page's own link token and refuses a cross-site `Origin`.
   - `POST /api/posts` takes the ingest token and a `{kind, key, text}` post, stores it and emails it at most once. A decision brief must name a decision in the register. `GET /p/<kind>/<key>?t=…` serves it.

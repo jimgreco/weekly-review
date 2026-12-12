@@ -259,6 +259,14 @@ export function createHandler(config, store, {
       if (url.pathname === '/api/reviews') {
         // Same 404 for "ingest off", "no token" and "wrong token".
         if (!tokenMatches(config.ingestTokenSha256, req.headers.authorization)) return sendJson(res, 404, { error: 'not found' });
+        // The routine reads an earlier review's narrative back, so each review
+        // can pick up where the last one left off. Text only, never the link.
+        if (req.method === 'GET') {
+          let week;
+          try { week = noteWeek(url.searchParams.get('week')); } catch (error) { return sendJson(res, 400, { error: error.message }); }
+          const found = await store.load(week);
+          return sendJson(res, 200, { week, narrative: found?.narrative?.text ?? null, generatedAt: found?.generatedAt ?? null });
+        }
         if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
         try {
           const submission = validateSubmission(await readJson(req));

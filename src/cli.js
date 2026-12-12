@@ -39,7 +39,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { APPS, SITE_APPS, loadConfig } from './config.js';
-import { collectCommitments, collectDecisions, collectHistory, collectNotes, collectWeek, journalCountsOnly } from './sources.js';
+import { collectCommitments, collectDecisions, collectHistory, collectLastReview, collectNotes, collectWeek, journalCountsOnly } from './sources.js';
 import { POST_KINDS, validPostKey } from './posts.js';
 import { validateDecisions } from './decisions.js';
 import { validateCommitments } from './commitments.js';
@@ -352,6 +352,8 @@ async function main() {
     review.commitments = commitments.commitments;
     const decisions = await collectDecisions(config, today, 14);
     review.decisions = decisions.decisions;
+    const last = await collectLastReview(config, week);
+    review.lastReview = last.lastReview;
     const json = JSON.stringify(review, null, 2);
     const out = option('--out');
     if (out) await writeFile(out, json, { mode: 0o600 });
@@ -368,6 +370,7 @@ async function main() {
     }
     console.error(`Notes: notes=${notes.status}${notes.error ? ` (${notes.error})` : ''}`);
     console.error(`Decisions: decisions=${decisions.status}${decisions.error ? ` (${decisions.error})` : ''}${decisions.summary ? ` (${decisions.summary})` : ''}`);
+    console.error(`Last review: lastReview=${last.status}${last.error ? ` (${last.error})` : ''}`);
     console.error(`Commitments: commitments=${commitments.status}${commitments.error ? ` (${commitments.error})` : ''}${commitments.summary ? ` (${commitments.summary})` : ''}`);
     return;
   }
@@ -378,7 +381,7 @@ async function main() {
     }
     // history, notes and the commitments read back from the site are narrative
     // context only; they never reach the stored review.
-    const { review: { history: _history, notes: _notes, commitments: _due, decisions: _decisions, asOf: _asOf, month: _month, ...review }, narrative, commitments } = await loadSubmission();
+    const { review: { history: _history, notes: _notes, commitments: _due, decisions: _decisions, lastReview: _last, asOf: _asOf, month: _month, ...review }, narrative, commitments } = await loadSubmission();
     // Journal text is narrative context only: the site gets the counts.
     if (review.sources?.journal) review.sources = { ...review.sources, journal: journalCountsOnly(review.sources.journal) };
     // Reminder titles too.
@@ -404,7 +407,7 @@ async function main() {
   }
 
   if (command === 'render') {
-    const { review: { notes: _notes, decisions: _decisions, commitments: read, ...review }, narrative, commitments } = await loadSubmission();
+    const { review: { notes: _notes, decisions: _decisions, lastReview: _last, commitments: read, ...review }, narrative, commitments } = await loadSubmission();
     const out = option('--out');
     if (!out) throw new Error('--out <page.html> is required');
     // Preview: last week's commitments with the outcomes from the file, and the

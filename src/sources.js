@@ -163,3 +163,26 @@ export async function collectDecisions(config, today, days, { fetchImpl = fetch 
     return { decisions: null, status: 'error', error: reason };
   }
 }
+
+// Last week's review as it was published, so this one can follow its threads:
+// whether a pattern it found held, and what came of what it proposed. Optional
+// context: a failure, or no review that week, gives null and a reason.
+export async function collectLastReview(config, week, { fetchImpl = fetch } = {}) {
+  if (!config.siteUrl || (!config.ingestToken && !config.authViaProxy)) return { lastReview: null, status: 'disabled' };
+  const previous = addDays(week.start, -7);
+  try {
+    const response = await fetchImpl(`${config.siteUrl}/api/reviews?week=${encodeURIComponent(previous)}`, {
+      headers: config.ingestToken ? { Authorization: `Bearer ${config.ingestToken}`, Accept: 'application/json' } : { Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(config.fetchTimeoutMs ?? 20000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const body = await response.json();
+    if (body?.week !== previous) throw new Error('unexpected response shape');
+    const text = typeof body.narrative === 'string' && body.narrative.trim() ? body.narrative : null;
+    return { lastReview: text ? { week: previous, text } : null, status: text ? 'ok' : 'none' };
+  } catch (error) {
+    const reason = error.name === 'TimeoutError' ? 'timed out' : error.message;
+    return { lastReview: null, status: 'error', error: reason };
+  }
+}
