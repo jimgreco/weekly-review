@@ -110,7 +110,7 @@ Every form post needs the session cookie (`SameSite=Lax`) plus a token derived f
   - `post` posts a pulse, decision brief or monthly roll-up (`--send` emails it once);
   - `decisions pull` / `decisions push` (on the owner's Mac) read and replace the decision register.
   `collect --current` collects the week in progress, and `collect --month` the last week of last month with the history to cover that month and the one before.
-- `routine/WEEKLY_REVIEW.md` holds the routine's steps and the narrative rules. The routine also has **read-only** Gmail, Google Calendar and Drive/Docs/Sheets/Slides connectors (write tools are excluded in the routine's connector settings) for week context in `## Beyond the apps` and `## Next week`. The routine's prompt just points at it.
+- `routine/WEEKLY_REVIEW.md` holds the routine's steps and the narrative rules. The routine also has **read-only** Gmail, Google Calendar and Drive/Docs/Sheets/Slides connectors (write tools are excluded in the routine's connector settings) for week context in `## Beyond the apps` and `## Next week`. It also reads the `Budget <year>` sheet for the definitive month-end net worth, the wine storage sensors' alarm emails, and, through the Spotify connector's `search`, the week's podcasts. The routine's prompt just points at it.
 - `routine/CLAUDE_CODE_SUMMARY.md` holds the Mac task's steps and summary rules; `scripts/claude-code-digest.mjs` builds the local digest it summarises (typed messages and final replies only, secrets redacted, capped at ~60k chars; never tool inputs or outputs).
 - `src/commitments.js` validates and stores the commitments loop (propose, decide, score, history).
 - `src/tasks.js` sends accepted commitments to Task Sidekick and reads the check-offs back.

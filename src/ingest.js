@@ -10,7 +10,7 @@ import { InvalidCommitments, validateCommitments } from './commitments.js';
 import { journalCountsOnly } from './sources.js';
 
 export const MAX_BODY_BYTES = 512 * 1024;
-const MAX_NARRATIVE_CHARS = 9000;
+const MAX_NARRATIVE_CHARS = 15000;
 
 export function tokenMatches(expectedSha256, header) {
   if (!expectedSha256 || !/^[0-9a-f]{64}$/.test(expectedSha256)) return false;
