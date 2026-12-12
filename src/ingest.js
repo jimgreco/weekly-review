@@ -8,9 +8,10 @@ import { reviewUrl } from './links.js';
 import { addDays, weekRange } from './week.js';
 import { InvalidCommitments, validateCommitments } from './commitments.js';
 import { journalCountsOnly } from './sources.js';
+import { remindersCountsOnly } from './external.js';
 
 export const MAX_BODY_BYTES = 512 * 1024;
-const MAX_NARRATIVE_CHARS = 9000;
+const MAX_NARRATIVE_CHARS = 15000;
 
 export function tokenMatches(expectedSha256, header) {
   if (!expectedSha256 || !/^[0-9a-f]{64}$/.test(expectedSha256)) return false;
@@ -37,7 +38,7 @@ export function validateSubmission(body) {
   const sources = review.sources;
   if (!sources || typeof sources !== 'object') fail('review.sources is required');
   // These joined later, so a submission without them is still valid.
-  const OPTIONAL = new Set(['journal', 'movies', 'wine', 'portfolio']);
+  const OPTIONAL = new Set(['journal', 'movies', 'wine', 'portfolio', 'reminders']);
   for (const app of APPS) {
     if (OPTIONAL.has(app) && sources[app] === undefined) continue;
     if (typeof sources[app]?.status !== 'string') fail(`review.sources.${app}.status is required`);
@@ -73,9 +74,9 @@ export function validateSubmission(body) {
     review: {
       week: { start: week.start, end: week.end },
       generatedAt: new Date(review.generatedAt).toISOString(),
-      // Never store journal text, even if a client sends it.
+      // Never store journal text or reminder titles, even if a client sends them.
       sources: Object.fromEntries(APPS.filter((app) => sources[app] !== undefined)
-        .map((app) => [app, app === 'journal' ? journalCountsOnly(sources[app]) : sources[app]])),
+        .map((app) => [app, app === 'journal' ? journalCountsOnly(sources[app]) : app === 'reminders' ? remindersCountsOnly(sources[app]) : sources[app]])),
       narrative: cleanNarrative,
     },
     commitments: cleanCommitments,

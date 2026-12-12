@@ -99,7 +99,8 @@ test('ingest: validates the submission and drops unknown fields', () => {
   bad({ review: { ...submission().review, week: { start: '2026-11-02', end: '2026-11-09' } } }, /Sunday/);
   bad({ review: { ...submission().review, sources: { ...sources(), planner: undefined } } }, /planner/);
   bad({ review: { ...submission().review, sources: { ...sources(), other: { status: 'ok' } } } }, /unknown/);
-  bad({ narrative: { text: 'x'.repeat(9001) } }, /9000/);
+  bad({ narrative: { text: 'x'.repeat(15001) } }, /15000/);
+  assert.ok(validateSubmission(submission({ narrative: { text: 'x'.repeat(15000) } })));
   bad({ narrative: { text: '   ' } }, /non-empty/);
   bad({ send: 'yes' }, /send/);
   assert.equal(validateSubmission({ ...submission(), narrative: null }).review.narrative, null);

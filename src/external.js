@@ -12,7 +12,7 @@ import path from 'node:path';
 import { mean, round } from './stats.js';
 import { addDays, weekRange } from './week.js';
 
-export const EXTERNAL_APPS = ['movies', 'wine'];
+export const EXTERNAL_APPS = ['movies', 'wine', 'reminders'];
 
 const LETTERBOXD_TTL_MS = 30 * 60 * 1000;
 // CellarTracker asks export clients to go easy; a collect with history asks
@@ -255,6 +255,95 @@ export function summarizeWine(data, week, prev) {
   return { status: 'ok', current: wineWeek(data, week), previous };
 }
 
+// ---- Reminders: the iPhone's snapshot, held by Task Sidekick ----
+
+const REMINDERS_TTL_MS = 5 * 60 * 1000;
+const SNAPSHOT_DAYS = 30; // how far back the phone's completed reminders go
+const MAX_REMINDERS_LISTED = 40;
+
+const dayIn = (instant, timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(instant));
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+const within = (day, week) => Boolean(day) && day >= week.start && day <= week.end;
+
+/**
+ * One week of the owner's reminders from the phone's latest snapshot: what was
+ * completed and added that week, and, for the week the snapshot was taken in
+ * or later, what is open and overdue as of the snapshot. Apple Reminders keeps
+ * no history of open reminders, so an earlier week has completions only.
+ */
+export function summarizeReminders(snapshot, week, prev) {
+  if (!snapshot || !Array.isArray(snapshot.open) || !Array.isArray(snapshot.completed) || Number.isNaN(Date.parse(snapshot.reportedAt))) {
+    return { status: 'no-data' };
+  }
+  let timeZone = snapshot.timeZone;
+  try { dayIn(snapshot.reportedAt, timeZone); } catch { timeZone = 'America/New_York'; }
+  const asOf = dayIn(snapshot.reportedAt, timeZone);
+  const oldest = addDays(asOf, -SNAPSHOT_DAYS);
+  // A week the snapshot covers only in part would undercount what was completed.
+  if (week.start < oldest) return { status: 'out-of-range', oldestDay: oldest };
+  if (week.start > asOf) return { status: 'no-data', reportedAt: snapshot.reportedAt };
+
+  const done = snapshot.completed.map((r) => ({ ...r, completedOn: dayIn(r.completedAt, timeZone) }));
+  const all = [...snapshot.open, ...snapshot.completed];
+  const counts = (w) => ({
+    completed: done.filter((r) => within(r.completedOn, w)).length,
+    added: all.filter((r) => r.created && within(dayIn(r.created, timeZone), w)).length,
+  });
+  const finished = done.filter((r) => within(r.completedOn, week))
+    .sort((a, b) => (a.completedAt < b.completedAt ? -1 : a.completedAt > b.completedAt ? 1 : 0));
+  const byList = {};
+  for (const r of finished) byList[r.list || 'No list'] = (byList[r.list || 'No list'] ?? 0) + 1;
+  const dueDay = (r) => (r.due ? r.due.slice(0, 10) : null);
+
+  let open = null;
+  // Only for the week the snapshot was taken in (or the day after it ended).
+  if (asOf >= week.start && asOf <= addDays(week.end, 1)) {
+    const overdue = snapshot.open.filter((r) => dueDay(r) && dueDay(r) < asOf)
+      .sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
+    const dueThisWeek = snapshot.open.filter((r) => within(dueDay(r), week) && dueDay(r) >= asOf);
+    open = {
+      asOf,
+      count: snapshot.open.length,
+      withDueDate: snapshot.open.filter((r) => r.due).length,
+      overdue: overdue.length,
+      oldestOverdueDays: overdue.length ? daysBetween(dueDay(overdue[0]), asOf) : null,
+      dueThisWeek: dueThisWeek.length,
+      overdueItems: overdue.slice(0, 20).map((r) => ({ title: r.title, list: r.list, due: r.due, daysOverdue: daysBetween(dueDay(r), asOf) })),
+      dueItems: dueThisWeek.slice(0, 20).map((r) => ({ title: r.title, list: r.list, due: r.due })),
+    };
+  }
+  return {
+    status: 'ok',
+    reportedAt: snapshot.reportedAt,
+    current: {
+      ...counts(week),
+      completedLate: finished.filter((r) => dueDay(r) && dueDay(r) < r.completedOn).length,
+      byList,
+      completedItems: finished.slice(-MAX_REMINDERS_LISTED).map((r) => ({ title: r.title, list: r.list, completedOn: r.completedOn, due: r.due })),
+    },
+    previous: prev.start < oldest ? null : counts(prev),
+    open,
+  };
+}
+
+/**
+ * Reminder titles are for the narrative only, like journal text: the review
+ * site stores and shows counts, and the history carries counts too.
+ */
+export function remindersCountsOnly(reminders) {
+  if (!reminders || typeof reminders !== 'object') return reminders;
+  const clean = { ...reminders };
+  if (clean.current && typeof clean.current === 'object') {
+    const { completedItems: _items, ...current } = clean.current;
+    clean.current = current;
+  }
+  if (clean.open && typeof clean.open === 'object') {
+    const { overdueItems: _overdue, dueItems: _due, ...open } = clean.open;
+    clean.open = open;
+  }
+  return clean;
+}
+
 // ---- Fetching and the copy on disk ----
 
 function createCache(file, ttlMs, download, now, usable = () => true) {
@@ -340,11 +429,38 @@ export function createExternalSources(config, { fetchImpl = fetch, now = Date.no
   // A copy made before tasting notes were read is downloaded again.
   }, now, (stored) => 'notes' in stored);
 
+  // Reminders come from Task Sidekick with the token the site already holds
+  // for commitments. Kept in memory for a few minutes, never on disk: titles
+  // are not the site's to store.
+  let remindersCopy = null;
+  const reminders = async () => {
+    if (remindersCopy && now() - remindersCopy.at < REMINDERS_TTL_MS) return remindersCopy.snapshot;
+    let response;
+    try {
+      response = await fetchImpl(`${config.tasksUrl}/api/review/reminders`, {
+        headers: { Authorization: `Bearer ${config.tasksToken}`, Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new Error(`Task Sidekick: ${error.name === 'TimeoutError' ? 'timed out' : 'request failed'}`);
+    }
+    if (!response.ok) throw new Error(`Task Sidekick: HTTP ${response.status}`);
+    const body = await response.json();
+    if (!body || typeof body !== 'object' || !('snapshot' in body)) throw new Error('Task Sidekick: unexpected response');
+    remindersCopy = { at: now(), snapshot: body.snapshot };
+    return body.snapshot;
+  };
+
   /** One source's `data` for the week starting `monday`; never throws. */
   return async (app, monday) => {
     const week = weekRange(monday);
     const prev = weekRange(addDays(monday, -7));
     try {
+      if (app === 'reminders') {
+        if (!config.tasksUrl || !config.tasksToken) return { status: 'disabled' };
+        return summarizeReminders(await reminders(), week, prev);
+      }
       if (app === 'movies') {
         if (!user) return { status: 'disabled' };
         const { data, stale } = await movies();

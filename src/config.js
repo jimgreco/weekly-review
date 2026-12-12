@@ -5,11 +5,11 @@
 // - the weekly routine (src/cli.js collect/publish) needs the app URLs and tokens, plus the site URL and ingest token;
 // - the owner's Mac (src/cli.js post-notes) needs the site URL and the notes token (NOTES_TOKEN or a token file).
 
-export const APPS = ['macros', 'workouts', 'spending', 'checklist', 'planner', 'journal', 'movies', 'wine', 'portfolio'];
-// Sources the review site itself serves (src/external.js): Letterboxd and
-// CellarTracker. The routine reads them from the site with the ingest token,
+export const APPS = ['macros', 'workouts', 'spending', 'checklist', 'planner', 'journal', 'movies', 'wine', 'portfolio', 'reminders'];
+// Sources the review site itself serves (src/external.js): Letterboxd,
+// CellarTracker and the reminders snapshot from Task Sidekick. The routine reads them from the site with the ingest token,
 // so they need no URL or token of their own.
-export const SITE_APPS = ['movies', 'wine'];
+export const SITE_APPS = ['movies', 'wine', 'reminders'];
 export const sitePath = (app) => `/api/sources/${app}/weekly-summary`;
 
 export function loadConfig(env = process.env) {
