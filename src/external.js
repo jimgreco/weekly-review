@@ -21,6 +21,7 @@ const CELLARTRACKER_TTL_MS = 6 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 20000;
 const MAX_TEXT = 400;
 const MAX_LISTED = 40;
+const MAX_NOTE = 700;
 
 const clip = (text, max = MAX_TEXT) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
@@ -173,6 +174,8 @@ const first = (record, ...names) => names.map((n) => record[n]).find((v) => v) |
 
 function wineFields(r) {
   return {
+    // CellarTracker's id for the wine: matches a tasting note to a bottle. Never sent on.
+    iwine: first(r, 'iwine'),
     wine: clip(first(r, 'wine') ?? 'Unknown wine', 200),
     vintage: vintage(r.vintage),
     color: first(r, 'color', 'type'),
@@ -200,13 +203,36 @@ export function parsePurchases(csv) {
   });
 }
 
+const yes = (value) => /^(true|yes|1|-1)$/i.test(value ?? '');
+
+/**
+ * The account's own tasting notes: one per tasting, whether or not the bottle
+ * came from the cellar (a wine drunk at a restaurant or a friend's has a note
+ * and no Consumed row).
+ */
+export function parseTastingNotes(csv) {
+  return csvRecords(csv, ['Wine', 'TastingDate']).flatMap((r) => {
+    const date = exportDate(r.tastingdate);
+    if (!date) return [];
+    const score = amount(first(r, 'rating', 'score'));
+    const text = first(r, 'tastingnotes', 'note', 'notes');
+    return [{ date, ...wineFields(r), score: score != null && score >= 50 && score <= 100 ? score : null,
+      liked: r.flikeit === '' || r.flikeit == null ? null : yes(r.flikeit), note: text ? clip(text, MAX_NOTE) : null }];
+  });
+}
+
 const inWeek = (rows, week) => rows.filter((r) => r.date >= week.start && r.date <= week.end)
   .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 const total = (values) => (values.some((v) => v != null) ? round(values.reduce((sum, v) => sum + (v ?? 0), 0), 2) : null);
 
-function wineWeek(consumed, purchases, week) {
+const withoutId = ({ iwine: _iwine, ...row }) => row;
+
+// `notes` is null when the tasting-notes export couldn't be read: unknown, not none.
+function wineWeek({ consumed, purchases, notes = null }, week) {
   const bottles = inWeek(consumed, week);
   const bought = inWeek(purchases, week);
+  const cellar = new Set(bottles.map((b) => b.iwine).filter(Boolean));
+  const tasted = notes && inWeek(notes, week).map((n) => ({ ...n, fromCellar: Boolean(n.iwine) && cellar.has(n.iwine) }));
   const byColor = {};
   for (const b of bottles) byColor[b.color ?? 'Other'] = (byColor[b.color ?? 'Other'] ?? 0) + 1;
   return {
@@ -215,19 +241,23 @@ function wineWeek(consumed, purchases, week) {
     byColor,
     purchasedBottles: bought.reduce((n, p) => n + p.quantity, 0),
     purchaseSpend: total(bought.map((p) => (p.price == null ? null : p.price * p.quantity))),
-    wines: bottles.slice(0, MAX_LISTED),
-    purchases: bought.slice(0, MAX_LISTED),
+    tastingNotes: tasted ? tasted.length : null,
+    // Wines he wrote up that didn't come out of the cellar that week.
+    tastedElsewhere: tasted ? tasted.filter((n) => !n.fromCellar).length : null,
+    wines: bottles.slice(0, MAX_LISTED).map(withoutId),
+    purchases: bought.slice(0, MAX_LISTED).map(withoutId),
+    notes: tasted ? tasted.slice(0, MAX_LISTED).map(withoutId) : null,
   };
 }
 
-export function summarizeWine({ consumed, purchases }, week, prev) {
-  const { wines: _w, purchases: _p, byColor: _c, ...previous } = wineWeek(consumed, purchases, prev);
-  return { status: 'ok', current: wineWeek(consumed, purchases, week), previous };
+export function summarizeWine(data, week, prev) {
+  const { wines: _w, purchases: _p, notes: _n, byColor: _c, ...previous } = wineWeek(data, prev);
+  return { status: 'ok', current: wineWeek(data, week), previous };
 }
 
 // ---- Fetching and the copy on disk ----
 
-function createCache(file, ttlMs, download, now) {
+function createCache(file, ttlMs, download, now, usable = () => true) {
   let pending = null;
   const read = async () => {
     try { return JSON.parse(await readFile(file, 'utf8')); } catch { return null; }
@@ -242,7 +272,7 @@ function createCache(file, ttlMs, download, now) {
   /** The stored copy if it is fresh; else a new download; else the stale copy, flagged. */
   return async () => {
     const stored = await read();
-    if (stored && now() - Date.parse(stored.fetchedAt) < ttlMs) return { data: stored, stale: false };
+    if (stored && usable(stored) && now() - Date.parse(stored.fetchedAt) < ttlMs) return { data: stored, stale: false };
     pending ??= refresh(stored).finally(() => { pending = null; });
     try {
       return { data: await pending, stale: false };
@@ -297,8 +327,18 @@ export function createExternalSources(config, { fetchImpl = fetch, now = Date.no
       const query = new URLSearchParams({ User: ct.user, Password: ct.password, Format: 'csv', Table: name });
       return decodeExport(await download(fetchImpl, `https://www.cellartracker.com/xlquery.asp?${query}`, 'CellarTracker'));
     };
-    return { user: ct.user, consumed: parseConsumed(await table('Consumed')), purchases: parsePurchases(await table('Purchase')) };
-  }, now);
+    const consumed = parseConsumed(await table('Consumed'));
+    const purchases = parsePurchases(await table('Purchase'));
+    // Tasting notes are an extra: if that table can't be read, the bottles still go out.
+    let notes = null;
+    try {
+      notes = parseTastingNotes(await table('Notes'));
+    } catch (error) {
+      console.error(`[external] wine tasting notes: ${error.message}`);
+    }
+    return { user: ct.user, consumed, purchases, notes };
+  // A copy made before tasting notes were read is downloaded again.
+  }, now, (stored) => 'notes' in stored);
 
   /** One source's `data` for the week starting `monday`; never throws. */
   return async (app, monday) => {

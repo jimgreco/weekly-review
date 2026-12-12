@@ -174,16 +174,21 @@ function wine(s) {
     <li><span class="when">${esc(dayName(w.date))}</span> ${name(w)}${w.value != null ? ` <span class="muted">· ${money(w.value)}</span>` : ''}</li>`).join('');
   const bought = c.purchases.map((p) => `
     <li><span class="when">${esc(dayName(p.date))}</span> ${p.quantity > 1 ? `${esc(p.quantity)} × ` : ''}${name(p)}${p.price != null ? ` <span class="muted">· ${money(p.price)} each</span>` : ''}</li>`).join('');
+  const tasted = (c.notes ?? []).map((n) => `
+    <li><span class="when">${esc(dayName(n.date))}</span> ${name(n)}${n.fromCellar ? '' : ' <span class="tag">not from the cellar</span>'}${n.score != null ? ` <span class="muted">· ${esc(n.score)} points</span>` : ''}
+    ${n.note ? `<div class="c-sub">${esc(n.note)}</div>` : ''}</li>`).join('');
   const colors = Object.entries(c.byColor).map(([color, n]) => `<span class="chip">${esc(color)} ${esc(n)}</span>`).join('');
   return `
     ${staleNote(s, 'CellarTracker')}
     <div class="stats">
       ${stat('Bottles opened', c.bottles, `${s.previous.bottles} last week`)}
       ${c.value != null ? stat('Their value', money(c.value)) : ''}
+      ${c.tastingNotes ? stat('Tasting notes', c.tastingNotes, c.tastedElsewhere ? `${c.tastedElsewhere} not from the cellar` : '') : ''}
       ${stat('Bottles bought', c.purchasedBottles, c.purchaseSpend != null ? money(c.purchaseSpend) : '')}
     </div>
     ${colors ? `<div class="chips">${colors}</div>` : ''}
     ${opened ? `<h3>Opened</h3><ul class="list">${opened}</ul>` : ''}
+    ${tasted ? `<h3>Tasting notes</h3><ul class="list">${tasted}</ul>` : ''}
     ${bought ? `<h3>Bought</h3><ul class="list">${bought}</ul>` : ''}`;
 }
 
