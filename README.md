@@ -17,6 +17,9 @@ Every Sunday evening, a Claude Code cloud routine does three things:
           ▼
  Macrovana · Rep, Mix, Burn · Spending · Ritual Cue · Week of Us · Journal
 
+ review site ── Letterboxd RSS, CellarTracker export ──► GET /api/sources/<movies|wine>/weekly-summary
+   (the routine reads these two from the site, with the ingest token)
+
  owner's Mac (Sunday ~17:30, Claude Desktop task)
    digest of the week's Claude Code transcripts ──► Claude writes a short summary
    cli.js post-notes ── PUT /api/notes/claude-code (notes token) ──► review site
@@ -35,6 +38,11 @@ The Mac step adds a `## Beyond the apps` section: what the owner built in Claude
 | Ritual Cue | check-offs, misses, and habits that dropped off since last week |
 | Week of Us | tasks done, stuck (carried over at least twice) and overdue; next week's tasks and priorities, meals and logistics |
 | Journal | counts, mood and tags, plus the text of the week's non-private entries. The text is for the narrative only: the site stores and shows counts, and the 8-week history carries counts only. |
+
+| Letterboxd (`movies`) | films logged in the diary that week: date, title, year, rating, rewatch, liked, the start of a review; counts and average rating against last week |
+| CellarTracker (`wine`) | bottles opened (wine, vintage, colour, varietal, region, value, note) and bottles bought (quantity, price), with totals against last week |
+
+Letterboxd and CellarTracker have no app of their own, so the review site fetches them (`src/external.js`) and serves them in the same envelope at `GET /api/sources/movies/weekly-summary` and `/api/sources/wine/weekly-summary`, with the ingest token. The routine's cloud environment only reaches the owner's own hosts, and the CellarTracker export takes the account password in its URL, so neither is fetched from a routine session. The site keeps a copy under `DATA_DIR/external`: Letterboxd's feed is a rolling window of recent entries, so every entry seen is kept (weeks before the oldest one report `out-of-range`), and the CellarTracker export is downloaded at most every six hours. If either site is down the last copy is served with `stale: true`. Set `LETTERBOXD_USER`, `CELLARTRACKER_USER` and `CELLARTRACKER_PASSWORD` on the site; unset, that source reports `disabled` and its section is left off the page.
 
 `docs/weekly-summary-contract.md` defines the endpoint each app exposes. Each app checks its own token (stored as a SHA-256 hash, bound to one user's email), returns 404 for anything else, and only reads.
 
@@ -90,7 +98,8 @@ Every form post needs the session cookie (`SameSite=Lax`) plus a token derived f
 
 ## Pieces
 
-- `src/sources.js` calls the six endpoints. It never follows redirects with a token.
+- `src/sources.js` calls the six app endpoints and the site's two. It never follows redirects with a token.
+- `src/external.js` is the site's side of Letterboxd and CellarTracker: download, parse, keep a copy, summarise a week.
 - `src/cli.js` has these commands:
   - `collect` writes the review JSON;
   - `publish` posts it with the narrative (`--send` emails once per week; `--resend` deliberately emails again; `--commitments` adds the scores and next week's proposals);
@@ -116,9 +125,10 @@ Every form post needs the session cookie (`SameSite=Lax`) plus a token derived f
   - `GET /api/commitments?week=<monday>` returns that week's commitments and the earlier weeks' follow-through counts to the routine, with the ingest token. Each item carries `checkedOff` (true, false, or null when unknown) from Task Sidekick.
   - `PUT /api/notes/claude-code?week=<monday>` takes the notes token (`NOTES_TOKEN_SHA256`) and stores the Mac's summary as `DATA_DIR/notes/<monday>/claude-code.json`, replacing any earlier one. `GET /api/notes?week=<monday>` returns it to the routine with the ingest token. Notes are never shown on the review page or copied into the stored review.
   - `/summaries` (`src/summaries.js`, `src/google.js`) lets the owner read the stored Claude Code summaries behind Google sign-in. `GET /summaries/login` shows the Google Identity Services button; `POST /summaries/auth` checks the GIS double-submit CSRF token and verifies the ID token locally (RS256 against Google's cached JWKS; issuer, audience = `GOOGLE_CLIENT_ID`, expiry, `email_verified`, and the email on `SUMMARIES_ALLOWED_EMAILS`), then sets a 30-day `__Host-wr_summaries` cookie (HMAC with a key derived from `LINK_SECRET`; `HttpOnly; Secure; SameSite=Lax`). `GET /summaries` lists weeks with a summary, newest first; `GET /summaries/<monday>` shows one with links to the next older and newer. `POST /summaries/logout` needs a same-origin `Origin`. Unset `GOOGLE_CLIENT_ID` or allow-list = every `/summaries` route is a 404.
+  - `GET /api/sources/movies/weekly-summary?week=<monday>` and `/api/sources/wine/weekly-summary?week=<monday>` return the Letterboxd and CellarTracker weeks to the routine, with the ingest token.
   - `GET /health`.
 
-The site has no database access and no Claude key. The one token it holds in plaintext is `TASKS_COMMITMENTS_TOKEN`, which works only on Task Sidekick's `/api/commitments`. The cloud routine has no database access either, and holds no tokens: they are network secrets on its cloud environment, added to requests by the agent proxy outside the session.
+The site has no database access and no Claude key. It holds two secrets in plaintext: `TASKS_COMMITMENTS_TOKEN`, which works only on Task Sidekick's `/api/commitments`, and `CELLARTRACKER_PASSWORD`, which is sent only to CellarTracker and never appears in a log, an error or a response. The cloud routine has no database access either, and holds no tokens: they are network secrets on its cloud environment, added to requests by the agent proxy outside the session.
 
 ## Run locally
 

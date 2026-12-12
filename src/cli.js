@@ -33,7 +33,7 @@
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { APPS, loadConfig } from './config.js';
+import { APPS, SITE_APPS, loadConfig } from './config.js';
 import { collectCommitments, collectDecisions, collectHistory, collectNotes, collectWeek, journalCountsOnly } from './sources.js';
 import { POST_KINDS, validPostKey } from './posts.js';
 import { validateDecisions } from './decisions.js';
@@ -317,7 +317,9 @@ async function main() {
     const statuses = Object.entries(review.sources).map(([k, v]) => `${k}=${v.status}${v.error ? ` (${v.error})` : ''}`);
     console.error(`Week ${week.start}: ${statuses.join(', ')}`);
     if (review.history) {
-      const gaps = APPS.flatMap((app) => review.history.sources[app].filter((w) => w.status !== 'ok').map((w) => `${app}@${w.week}=${w.status}`));
+      // A site source that isn't set up, or a week older than the Letterboxd diary on hand, is not a gap.
+      const expected = (app, w) => w.status === 'ok' || (SITE_APPS.includes(app) && ['disabled', 'out-of-range'].includes(w.status));
+      const gaps = APPS.flatMap((app) => review.history.sources[app].filter((w) => !expected(app, w)).map((w) => `${app}@${w.week}=${w.status}`));
       console.error(`History: ${review.history.weeks.length} weeks${gaps.length ? `; not ok: ${gaps.join(', ')}` : ', all ok'}`);
     }
     console.error(`Notes: notes=${notes.status}${notes.error ? ` (${notes.error})` : ''}`);

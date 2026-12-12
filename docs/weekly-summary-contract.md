@@ -68,6 +68,14 @@ Where the app has a read path (`store.read()`, a plain `SELECT`), use it.
 - When the user is unknown, `data` is `{"status": "no-account"}` with HTTP 200. That way a misconfigured email shows up in the review instead of looking like an outage.
 - Internal errors return `500 {"error":"internal"}`, with no stack traces or SQL in the body.
 
+## Sources served by the review site
+
+`movies` (Letterboxd) and `wine` (CellarTracker) have no app. The review site answers for them at `GET /api/sources/movies/weekly-summary?week=YYYY-MM-DD` and `GET /api/sources/wine/weekly-summary?week=YYYY-MM-DD`, with the **ingest** token and the same 404, 400 and envelope rules as above. `src/external.js` is the spec.
+
+- **movies** `data`: `{status: "ok", current: {count, rewatches, avgRating, liked, reviews, films: [{date, title, year, rating, rewatch, liked, review}]}, previous: {count, rewatches, avgRating} | null, fetchedAt, stale}`. Dates are Letterboxd's watched dates. `review` is the first 400 characters, or null. A week that ends before the oldest diary entry the site has seen is `{status: "out-of-range", oldestEntry}`.
+- **wine** `data`: `{status: "ok", current: {bottles, value, byColor, purchasedBottles, purchaseSpend, wines: [{date, wine, vintage, color, varietal, country, region, size, how, value, note}], purchases: [{date, wine, vintage, color, varietal, country, region, quantity, price, store}]}, previous: {bottles, value, purchasedBottles, purchaseSpend}, fetchedAt, stale}`. It reads the `Consumed` and `Purchase` tables of CellarTracker's CSV export; a non-vintage wine has `vintage: null`.
+- `stale: true` means the download failed and the figures come from the copy made at `fetchedAt`. With no copy at all, `data` is `{status: "error", error}`; with the site's settings unset it is `{status: "disabled"}`.
+
 ## Deployment notes
 
 - The two variables are added to the app's production environment by the owner. Until then the route is a 404, so shipping the code is inert.

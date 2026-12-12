@@ -1,4 +1,5 @@
-// Calls each app's GET /api/weekly-summary (docs/weekly-summary-contract.md).
+// Calls each app's GET /api/weekly-summary (docs/weekly-summary-contract.md),
+// and the review site's own two sources (movies and wine; src/external.js).
 // Every source fails on its own: a missing, slow or broken app becomes a
 // {status: 'error' | 'disabled'} entry and the rest of the review still goes out.
 import { APPS } from './config.js';
@@ -28,11 +29,11 @@ export function journalCountsOnly(journal) {
   return counts;
 }
 
-async function fetchSource(app, { url, token }, week, { timeoutMs, fetchImpl, authViaProxy }) {
+async function fetchSource(app, { url, token, path = '/api/weekly-summary' }, week, { timeoutMs, fetchImpl, authViaProxy }) {
   if (!url || (!token && !authViaProxy)) return { status: 'disabled' };
   const started = Date.now();
   try {
-    const response = await fetchImpl(`${url}/api/weekly-summary?week=${encodeURIComponent(week.start)}`, {
+    const response = await fetchImpl(`${url}${path}?week=${encodeURIComponent(week.start)}`, {
       // With authViaProxy and no token, the agent proxy adds Authorization.
       headers: token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' },
       redirect: 'error', // never forward the token somewhere else
