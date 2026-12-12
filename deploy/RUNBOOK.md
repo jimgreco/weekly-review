@@ -223,10 +223,27 @@ Accepted commitments become reminders on the iPhone, and their check-offs come b
    Then recreate `weekly-review` with the running container's recorded Compose chain, exactly as in §4 step 2.
 3. **Check:** on `/home`, accept one of the week's commitments, then open Task Sidekick on the iPhone (version with "Weekly Commitments" support). The reminder appears in the "Weekly Commitments" list, due Sunday. Un-accept it with **Change** and it goes away on the next sync. `docker logs` for `weekly-review` shows a `[tasks]` line only when a send fails.
 
+## 7. Letterboxd and CellarTracker (optional)
+
+The site fetches both and serves them to the routine as the `movies` and `wine` sources (`src/external.js`). The cloud routines and their environment need no change: they read the two from the site with the ingest token, which is already a network secret for that host.
+
+1. **Site:** over the pinned SSH connection, under `~/deploy/.app-release.lock`, add to `~/deploy/weekly-review.env` (mode 600), without printing the password:
+
+   ```
+   LETTERBOXD_USER=<Letterboxd username, as in letterboxd.com/<username>/>
+   CELLARTRACKER_USER=<CellarTracker handle you sign in with>
+   CELLARTRACKER_PASSWORD=<CellarTracker password>
+   ```
+
+   The CellarTracker values are the sign-in handle and password, not the numeric id in the profile link. Then recreate `weekly-review` with the running container's recorded Compose chain, exactly as in §4 step 2. Either source can be set up without the other.
+2. **Check:** on the Mac, `node --env-file=.env src/cli.js collect --current --out /tmp/review.json` prints `movies=ok, wine=ok`; `render` shows the Films and Wine sections. `movies=error (Letterboxd: HTTP 403)` means Letterboxd is refusing the host; `wine=error (unexpected export (check the CellarTracker login))` means the handle or password is wrong. `docker logs` for `weekly-review` shows an `[external]` line only when a download fails.
+3. **Copies:** `weekly-review-data/external/letterboxd.json` grows by the entries in each fetch (Letterboxd's feed only holds the most recent ones, so history starts at the oldest entry in the first fetch); `cellartracker.json` is replaced at most every six hours. Delete either file to force a fresh download.
+
 ## Rotating or revoking
 
 - **Task Sidekick link:** make a new token (reminders-ai `deploy/RUNBOOK.md` §7), replace `COMMITMENTS_TOKEN_SHA256` there and `TASKS_COMMITMENTS_TOKEN` in `weekly-review.env`, and recreate both containers. Clearing either of the site's two variables turns the link off; reminders already made stay in Reminders.
 - **One app:** replace its `~/deploy/weekly-summary-<service>.yml` hash (then recreate that service with its recorded files) and its network secret in the cloud environment. Clearing the variable turns that app's endpoint off; the review then shows the app as unavailable.
+- **Letterboxd and CellarTracker:** clear `LETTERBOXD_USER`, or `CELLARTRACKER_USER` and `CELLARTRACKER_PASSWORD`, in `weekly-review.env` and recreate the container; that source then reports `disabled`. After changing the CellarTracker password, replace it there the same way.
 - **Ingest:** replace `INGEST_TOKEN_SHA256` in `weekly-review.env` and recreate the container.
 - **Midweek and monthly routines:** two more cloud routines in the weekly routine's environment, with no connectors: "Midweek Pulse" (Wednesday 12:47 pm America/New_York, prompt "Follow routine/MIDWEEK.md in this repository exactly.") and "Monthly Review" (1st of the month 5:46 pm, prompt "Follow routine/MONTHLY.md in this repository exactly."). To stop either, disable its routine. Posts are stored under `weekly-review-data/posts/<kind>/<key>.json`; delete a file to withdraw one.
 - **Decision register:** `weekly-review-data/decisions.json`, written only from the Mac with the notes token (`node src/cli.js decisions push`). It needs `NOTES_TOKEN_SHA256` set (§4); without it the register can't be written and no briefs are produced.

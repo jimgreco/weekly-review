@@ -14,6 +14,7 @@ import { createSummaries } from './summaries.js';
 import { createHome } from './home.js';
 import { CommitmentConflict, createCommitmentsStore, forRoutine } from './commitments.js';
 import { createTasksLink, withChecks } from './tasks.js';
+import { EXTERNAL_APPS, createExternalSources } from './external.js';
 
 const MAX_NOTE_BODY_BYTES = 64 * 1024;
 const MAX_FORM_BYTES = 4 * 1024;
@@ -73,6 +74,7 @@ export function createHandler(config, store, {
   posts = createPostsStore(config.dataDir || './data'),
   decisions = createDecisionsStore(config.dataDir || './data'),
   context = createContextStore(config.dataDir || './data'),
+  external = createExternalSources(config),
   sendImpl = sendEmail,
   now = Date.now,
 } = {}) {
@@ -122,6 +124,21 @@ export function createHandler(config, store, {
         let week;
         try { week = noteWeek(url.searchParams.get('week')); } catch (error) { return sendJson(res, 400, { error: error.message }); }
         return sendJson(res, 200, { week, notes: await notes.loadAll(week) });
+      }
+
+      // Letterboxd and CellarTracker, fetched here and served in the apps'
+      // weekly-summary envelope (src/external.js). Ingest token, same 404 rules.
+      const externalSource = url.pathname.match(/^\/api\/sources\/([a-z]+)\/weekly-summary$/);
+      if (externalSource) {
+        const app = externalSource[1];
+        if (!EXTERNAL_APPS.includes(app) || !tokenMatches(config.ingestTokenSha256, req.headers.authorization)) return sendJson(res, 404, { error: 'not found' });
+        if (req.method !== 'GET') return sendJson(res, 405, { error: 'method not allowed' });
+        let week;
+        try { week = weekRange(noteWeek(url.searchParams.get('week'))); } catch { return sendJson(res, 400, { error: 'week must be a Monday (YYYY-MM-DD)' }); }
+        return sendJson(res, 200, {
+          version: 1, app, week: { start: week.start, end: week.end },
+          generatedAt: new Date(now()).toISOString(), data: await external(app, week.start),
+        });
       }
 
       // The routine reads the commitments that were for the review week (to

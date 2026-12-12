@@ -146,6 +146,51 @@ function journal(s) {
     <p class="muted">Entry text stays in Journal. ${c.privateEntries ? `${c.privateEntries} private ${c.privateEntries === 1 ? 'entry was' : 'entries were'} left out of this review.` : ''}</p>`;
 }
 
+const stars = (rating) => (rating == null ? '' : `${'★'.repeat(Math.floor(rating))}${rating % 1 ? '½' : ''}`);
+const staleNote = (s, name) => (s.stale ? `<p class="warn">${esc(name)} couldn't be reached, so this is the copy from ${esc(String(s.fetchedAt ?? '').slice(0, 10))}.</p>` : '');
+
+function movies(s) {
+  if (s?.status === 'out-of-range') return '<p class="muted">This week is older than the Letterboxd diary entries on hand.</p>';
+  if (s?.status !== 'ok') return unavailable('Letterboxd', s);
+  const c = s.current;
+  const films = c.films.map((f) => `
+    <li><span class="when">${esc(dayName(f.date))}</span> ${esc(f.title)}${f.year ? ` <span class="muted">(${esc(f.year)})</span>` : ''}
+    <span class="muted">${[stars(f.rating), f.liked && '♥', f.rewatch && 'rewatch'].filter(Boolean).map((b) => `· ${esc(b)}`).join(' ')}</span></li>`).join('');
+  return `
+    ${staleNote(s, 'Letterboxd')}
+    <div class="stats">
+      ${stat('Films', c.count, s.previous ? `${s.previous.count} last week` : '')}
+      ${c.avgRating != null ? stat('Average rating', `${fmt(c.avgRating, 1)}/5`) : ''}
+      ${c.rewatches ? stat('Rewatches', c.rewatches) : ''}
+    </div>
+    ${films ? `<ul class="list">${films}</ul>` : '<p class="muted">Nothing logged this week.</p>'}`;
+}
+
+function wine(s) {
+  if (s?.status !== 'ok') return unavailable('CellarTracker', s);
+  const c = s.current;
+  const name = (w) => `${w.vintage ? `${esc(w.vintage)} ` : ''}${esc(w.wine)}`;
+  const opened = c.wines.map((w) => `
+    <li><span class="when">${esc(dayName(w.date))}</span> ${name(w)}${w.value != null ? ` <span class="muted">· ${money(w.value)}</span>` : ''}</li>`).join('');
+  const bought = c.purchases.map((p) => `
+    <li><span class="when">${esc(dayName(p.date))}</span> ${p.quantity > 1 ? `${esc(p.quantity)} × ` : ''}${name(p)}${p.price != null ? ` <span class="muted">· ${money(p.price)} each</span>` : ''}</li>`).join('');
+  const colors = Object.entries(c.byColor).map(([color, n]) => `<span class="chip">${esc(color)} ${esc(n)}</span>`).join('');
+  return `
+    ${staleNote(s, 'CellarTracker')}
+    <div class="stats">
+      ${stat('Bottles opened', c.bottles, `${s.previous.bottles} last week`)}
+      ${c.value != null ? stat('Their value', money(c.value)) : ''}
+      ${stat('Bottles bought', c.purchasedBottles, c.purchaseSpend != null ? money(c.purchaseSpend) : '')}
+    </div>
+    ${colors ? `<div class="chips">${colors}</div>` : ''}
+    ${opened ? `<h3>Opened</h3><ul class="list">${opened}</ul>` : ''}
+    ${bought ? `<h3>Bought</h3><ul class="list">${bought}</ul>` : ''}`;
+}
+
+// Sources added later: older reviews don't have them, and a site that hasn't
+// been given their settings reports "disabled". Neither gets an empty section.
+const optional = (source) => source && source.status !== 'disabled';
+
 function taskLine(t) {
   const bits = [t.responsible, t.deadline && `due ${dayName(t.deadline)} ${t.deadline.slice(5)}`, t.carryovers >= 2 && `carried ${t.carryovers}×`].filter(Boolean);
   return `<li>${esc(t.text)}${bits.length ? ` <span class="muted">· ${bits.map(esc).join(' · ')}</span>` : ''}</li>`;
@@ -317,6 +362,8 @@ ${commitmentSections(commitments, decideHref)}
 <section><h2>Habits</h2>${section('Ritual Cue', habits, s.checklist)}</section>
 <section><h2>Household</h2>${section('Week of Us', planner, s.planner)}</section>
 ${s.journal ? `<section><h2>Journal</h2>${section('Journal', journal, s.journal)}</section>` : ''}
+${optional(s.movies) ? `<section><h2>Films</h2>${section('Letterboxd', movies, s.movies)}</section>` : ''}
+${optional(s.wine) ? `<section><h2>Wine</h2>${section('CellarTracker', wine, s.wine)}</section>` : ''}
 <footer>Generated ${esc(new Date(review.generatedAt).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }))}${archiveHref ? ` · <a href="${esc(archiveHref)}">Past weeks</a>` : ''}</footer>
 </main></body></html>`;
 }
@@ -379,6 +426,8 @@ export function headlines(review) {
     checklist: (c) => `Habits: ${c.doneCount} check-offs (${c.doneCountPrev} last week)`,
     planner: (p) => `Household: ${p.current.doneCount} of ${p.current.taskCount} tasks done${p.overdue.length ? `, ${p.overdue.length} overdue` : ''}`,
     journal: (j) => `Journal: ${j.current.entries} ${j.current.entries === 1 ? 'entry' : 'entries'} on ${j.current.daysWithEntries} days`,
+    movies: (m) => `Films: ${m.current.count} watched${m.current.avgRating != null ? `, average ${fmt(m.current.avgRating, 1)}/5` : ''}`,
+    wine: (w) => `Wine: ${w.current.bottles} ${w.current.bottles === 1 ? 'bottle' : 'bottles'} opened, ${w.current.purchasedBottles} bought`,
   };
   const out = [];
   for (const [key, line] of Object.entries(lines)) {
