@@ -251,6 +251,13 @@ Net worth comes from two places. The Portfolio app (`jimgreco/portfolio_tracker`
 
 Without step 2 the routine reports `portfolio=disabled`, leaves the section off the page and still reads the Budget sheet.
 
+## 9. Reminders (optional)
+
+The review reads what was completed, added and left overdue in Apple Reminders. It needs §6 (the Task Sidekick link) and nothing else here: the site reads the iPhone's snapshot with `TASKS_API_URL` and `TASKS_COMMITMENTS_TOKEN`, and the cloud environment needs no change.
+
+1. **Task Sidekick:** follow `deploy/RUNBOOK.md` §8 in `jimgreco/reminders-ai` (one migration, then the app build that sends the snapshot).
+2. **Check:** `node --env-file=.env src/cli.js collect --current --out /tmp/review.json` prints `reminders=ok`. `reminders=no-data` means the phone has not reported yet (open Task Sidekick once); `reminders=error (Task Sidekick: HTTP 500)` usually means the migration has not been applied; `reminders=disabled` means §6 is not set up.
+
 ## Rotating or revoking
 
 - **Task Sidekick link:** make a new token (reminders-ai `deploy/RUNBOOK.md` §7), replace `COMMITMENTS_TOKEN_SHA256` there and `TASKS_COMMITMENTS_TOKEN` in `weekly-review.env`, and recreate both containers. Clearing either of the site's two variables turns the link off; reminders already made stay in Reminders.

@@ -220,6 +220,25 @@ function portfolio(s) {
     ${movers ? `<table class="table"><thead><tr><th>Moved most</th><th class="num">Value</th><th class="num">Change</th></tr></thead><tbody>${movers}</tbody></table>` : ''}`;
 }
 
+// Counts only: reminder titles are for the narrative and are never stored.
+function reminders(s) {
+  if (s?.status === 'no-data') return '<p class="muted">The iPhone hasn\'t reported reminders for this week yet.</p>';
+  if (s?.status === 'out-of-range') return '<p class="muted">This week is older than the reminders the iPhone reports.</p>';
+  if (s?.status !== 'ok') return unavailable('Task Sidekick', s);
+  const c = s.current;
+  const o = s.open;
+  const lists = Object.entries(c.byList ?? {}).sort((a, b) => b[1] - a[1]).map(([list, n]) => `<span class="chip">${esc(list)} ${esc(n)}</span>`).join('');
+  return `
+    <div class="stats">
+      ${stat('Completed', c.completed, s.previous ? `${s.previous.completed} last week` : '')}
+      ${stat('Added', c.added, s.previous ? `${s.previous.added} last week` : '')}
+      ${o ? stat('Open', o.count, `${o.dueThisWeek} still due this week`) : ''}
+      ${o ? stat('Overdue', o.overdue, o.oldestOverdueDays != null ? `oldest by ${o.oldestOverdueDays} days` : '') : ''}
+    </div>
+    ${lists ? `<h3>Completed by list</h3><div class="chips">${lists}</div>` : ''}
+    <p class="muted">${o ? `Open and overdue are as of ${esc(o.asOf)}, when the iPhone last reported. ` : ''}Reminder titles stay in Reminders.</p>`;
+}
+
 // Sources added later: older reviews don't have them, and a site that hasn't
 // been given their settings reports "disabled". Neither gets an empty section.
 const optional = (source) => source && source.status !== 'disabled';
@@ -398,6 +417,7 @@ ${s.journal ? `<section><h2>Journal</h2>${section('Journal', journal, s.journal)
 ${optional(s.movies) ? `<section><h2>Films</h2>${section('Letterboxd', movies, s.movies)}</section>` : ''}
 ${optional(s.wine) ? `<section><h2>Wine</h2>${section('CellarTracker', wine, s.wine)}</section>` : ''}
 ${optional(s.portfolio) ? `<section><h2>Portfolio</h2>${section('Portfolio', portfolio, s.portfolio)}</section>` : ''}
+${optional(s.reminders) ? `<section><h2>Reminders</h2>${section('Task Sidekick', reminders, s.reminders)}</section>` : ''}
 <footer>Generated ${esc(new Date(review.generatedAt).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }))}${archiveHref ? ` · <a href="${esc(archiveHref)}">Past weeks</a>` : ''}</footer>
 </main></body></html>`;
 }
@@ -462,6 +482,7 @@ export function headlines(review) {
     journal: (j) => `Journal: ${j.current.entries} ${j.current.entries === 1 ? 'entry' : 'entries'} on ${j.current.daysWithEntries} days`,
     movies: (m) => `Films: ${m.current.count} watched${m.current.avgRating != null ? `, average ${fmt(m.current.avgRating, 1)}/5` : ''}`,
     wine: (w) => `Wine: ${w.current.bottles} ${w.current.bottles === 1 ? 'bottle' : 'bottles'} opened, ${w.current.purchasedBottles} bought`,
+    reminders: (x) => `Reminders: ${x.current.completed} completed${x.open ? `, ${x.open.overdue} overdue` : ''}`,
     // The email carries the direction only; amounts stay on the private page.
     portfolio: (p) => (p.current.accountsAddedOrClosed ? 'Portfolio: accounts were added or closed this week, so there is no clean change figure'
       : `Portfolio: ${p.current.changePct == null ? 'no change figure' : `${signed(p.current.changePct, 1, '%')} on the week`}${p.partialWeek ? ' so far' : ''}`),

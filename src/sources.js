@@ -4,6 +4,7 @@
 // {status: 'error' | 'disabled'} entry and the rest of the review still goes out.
 import { APPS } from './config.js';
 import { addDays, weekRange } from './week.js';
+import { remindersCountsOnly } from './external.js';
 
 // Oura's API agreement forbids passing Oura data, or anything derived from it,
 // to an AI model, and the routine hands this review to Claude. Macrovana's
@@ -77,7 +78,7 @@ export async function collectHistory(config, week, weeks, { fetchImpl = fetch } 
   for (const start of starts) {
     const { sources: got } = await collectWeek(config, weekRange(start), { fetchImpl });
     for (const app of APPS) {
-      const { previous: _p, change: _c, ms: _ms, ...rest } = app === 'journal' ? journalCountsOnly(got[app]) : got[app];
+      const { previous: _p, change: _c, ms: _ms, ...rest } = app === 'journal' ? journalCountsOnly(got[app]) : app === 'reminders' ? remindersCountsOnly(got[app]) : got[app];
       sources[app].push({ week: start, ...rest });
     }
   }

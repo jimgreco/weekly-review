@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../src/config.js';
@@ -13,7 +13,7 @@ import { headlines, renderPage } from '../src/render.js';
 import { weekRange } from '../src/week.js';
 import {
   createExternalSources, csvRecords, exportDate, parseConsumed, parseCsv, parseLetterboxdFeed,
-  parsePurchases, parseTastingNotes, summarizeMovies, summarizeWine,
+  parsePurchases, parseTastingNotes, remindersCountsOnly, summarizeMovies, summarizeReminders, summarizeWine,
 } from '../src/external.js';
 
 const WEEK = weekRange('2026-11-30');
@@ -246,12 +246,13 @@ test('routine: reads movies and wine from the review site', async () => {
   const calls = [];
   const review = await collectWeek(config, weekRange('2026-11-02'), { fetchImpl: async (url, init) => {
     calls.push([url, init.headers.Authorization]);
-    const app = url.includes('/movies/') ? 'movies' : 'wine';
+    const app = url.includes('/movies/') ? 'movies' : url.includes('/wine/') ? 'wine' : 'reminders';
     return { ok: true, status: 200, json: async () => ({ version: 1, app, week: { start: '2026-11-02', end: '2026-11-08' }, generatedAt: 'x', data: { status: 'ok', current: {} } }) };
   } });
   assert.deepEqual(calls, [
     ['https://review.example/api/sources/movies/weekly-summary?week=2026-11-02', 'Bearer ti'],
     ['https://review.example/api/sources/wine/weekly-summary?week=2026-11-02', 'Bearer ti'],
+    ['https://review.example/api/sources/reminders/weekly-summary?week=2026-11-02', 'Bearer ti'],
   ]);
   assert.equal(review.sources.movies.status, 'ok');
   assert.deepEqual(loadConfig({}).sources.wine, { url: null, token: null, path: '/api/sources/wine/weekly-summary' });
@@ -317,4 +318,85 @@ test('portfolio: a regular app source with its own page section and a percent-on
   assert.doesNotMatch(renderPage({ ...review, sources: { ...base } }), /Portfolio/);
   assert.match(renderPage({ ...review, sources: { ...base, portfolio: { status: 'no-data', firstDay: null } } }), /no values for this week/);
   assert.equal(validateSubmission({ review: { week: { start: WEEK.start, end: WEEK.end }, generatedAt: review.generatedAt, sources: { ...base, portfolio } } }).review.sources.portfolio.asOf, '2026-12-06');
+});
+
+const SNAPSHOT = {
+  reportedAt: '2026-12-05T15:00:00.000Z', timeZone: 'America/New_York',
+  open: [
+    { title: 'Renew passport', list: 'Personal', due: '2026-11-20', created: '2026-11-01T12:00:00.000Z' },
+    { title: 'Call the roofer', list: 'Home', due: '2026-12-04T09:00', created: '2026-12-01T12:00:00.000Z' },
+    { title: 'Buy gifts', list: 'Family', due: '2026-12-06', created: '2026-12-02T12:00:00.000Z' },
+    { title: 'Someday', list: 'Personal', due: '', created: null },
+  ],
+  completed: [
+    // 11:30 pm Sunday in New York is already Monday in UTC: it belongs to the earlier week.
+    { title: 'Late Sunday', list: 'Home', due: '', created: null, completedAt: '2026-11-30T04:30:00.000Z' },
+    { title: 'Book flights', list: 'Travel', due: '2026-11-30', created: '2026-11-25T12:00:00.000Z', completedAt: '2026-12-02T15:00:00.000Z' },
+    { title: 'Order tree', list: 'Home', due: '2026-12-05', created: '2026-12-01T12:00:00.000Z', completedAt: '2026-12-03T15:00:00.000Z' },
+  ],
+};
+
+test('reminders: a week from the phone\'s snapshot, in the phone\'s time zone', () => {
+  const s = summarizeReminders(SNAPSHOT, WEEK, PREV);
+  assert.equal(s.status, 'ok');
+  assert.deepEqual({ ...s.current, completedItems: s.current.completedItems.map((r) => r.title) },
+    { completed: 2, added: 3, completedLate: 1, byList: { Travel: 1, Home: 1 }, completedItems: ['Book flights', 'Order tree'] });
+  assert.deepEqual(s.previous, { completed: 1, added: 1 });
+  assert.deepEqual({ ...s.open, overdueItems: s.open.overdueItems.map((r) => [r.title, r.daysOverdue]), dueItems: s.open.dueItems.map((r) => r.title) },
+    { asOf: '2026-12-05', count: 4, withDueDate: 3, overdue: 2, oldestOverdueDays: 15, dueThisWeek: 1,
+      overdueItems: [['Renew passport', 15], ['Call the roofer', 1]], dueItems: ['Buy gifts'] });
+  // An earlier week has completions only: Reminders keeps no history of what was open.
+  const before = summarizeReminders(SNAPSHOT, PREV, weekRange('2026-11-16'));
+  assert.deepEqual([before.current.completed, before.open], [1, null]);
+  assert.deepEqual(summarizeReminders(SNAPSHOT, weekRange('2026-10-26'), weekRange('2026-10-19')), { status: 'out-of-range', oldestDay: '2026-11-05' });
+  assert.equal(summarizeReminders(SNAPSHOT, weekRange('2026-11-09'), weekRange('2026-11-02')).previous, null);
+  assert.equal(summarizeReminders(SNAPSHOT, weekRange('2026-12-07'), WEEK).status, 'no-data');
+  assert.deepEqual(summarizeReminders(null, WEEK, PREV), { status: 'no-data' });
+  assert.deepEqual(summarizeReminders({ reportedAt: 'x', open: [], completed: [] }, WEEK, PREV), { status: 'no-data' });
+});
+
+test('reminders: titles reach the routine but are never stored, shown or kept in history', async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'wr-ext-'));
+  const config = { dataDir, ingestTokenSha256: sha(TOKEN), tasksUrl: 'https://tasks.example', tasksToken: 'tasks-token-0123456789' };
+  const seen = [];
+  let fail = null;
+  const fetchImpl = async (url, init) => {
+    seen.push([url, init.headers.Authorization, init.redirect]);
+    if (fail) return { ok: false, status: fail };
+    return { ok: true, status: 200, json: async () => ({ snapshot: SNAPSHOT }) };
+  };
+  let clock = Date.parse('2026-12-06T23:00:00Z');
+  const external = createExternalSources(config, { fetchImpl, now: () => clock });
+  const handler = createHandler(config, createStore(dataDir), { external, now: () => clock });
+  const get = (week) => call(handler, { url: `/api/sources/reminders/weekly-summary?week=${week}`, headers: { authorization: `Bearer ${TOKEN}` } });
+  const body = JSON.parse((await get('2026-11-30')).body);
+  assert.deepEqual([body.app, body.data.status, body.data.current.completed], ['reminders', 'ok', 2]);
+  assert.equal(body.data.open.overdueItems[0].title, 'Renew passport');
+  await get('2026-11-23');
+  assert.deepEqual(seen, [['https://tasks.example/api/review/reminders', 'Bearer tasks-token-0123456789', 'error']], 'one read serves the history weeks');
+  // Nothing about reminders is written under the data directory.
+  await assert.rejects(readdir(path.join(dataDir, 'external')), { code: 'ENOENT' });
+
+  clock += 10 * 60 * 1000;
+  fail = 404;
+  assert.deepEqual(await external('reminders', '2026-11-30'), { status: 'error', error: 'Task Sidekick: HTTP 404' });
+  assert.deepEqual(await createExternalSources({ dataDir }, { fetchImpl })('reminders', '2026-11-30'), { status: 'disabled' });
+
+  const full = body.data;
+  const counts = remindersCountsOnly(full);
+  assert.ok(!('completedItems' in counts.current) && !('overdueItems' in counts.open) && !('dueItems' in counts.open));
+  assert.equal(counts.open.overdue, 2);
+  assert.ok(full.current.completedItems, 'the original is untouched');
+  const base = { macros: { status: 'disabled' }, workouts: { status: 'disabled' }, spending: { status: 'disabled' }, checklist: { status: 'disabled' }, planner: { status: 'disabled' } };
+  const stored = validateSubmission({ review: { week: { start: WEEK.start, end: WEEK.end }, generatedAt: '2026-12-06T23:00:00Z', sources: { ...base, reminders: full } } });
+  assert.doesNotMatch(JSON.stringify(stored), /Renew passport|Book flights|Buy gifts/);
+
+  const review = { week: WEEK, generatedAt: '2026-12-06T23:00:00Z', narrative: null, sources: { ...base, reminders: full } };
+  const html = renderPage(review);
+  assert.match(html, /<h2>Reminders<\/h2>/);
+  assert.match(html, /oldest by 15 days/);
+  assert.match(html, /1 still due this week/);
+  assert.doesNotMatch(html, /Renew passport|Book flights/);
+  assert.deepEqual(headlines(review), ['Reminders: 2 completed, 2 overdue']);
+  assert.doesNotMatch(renderPage({ ...review, sources: { ...base, reminders: { status: 'disabled' } } }), /Reminders/);
 });

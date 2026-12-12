@@ -38,6 +38,7 @@ import { collectCommitments, collectDecisions, collectHistory, collectNotes, col
 import { POST_KINDS, validPostKey } from './posts.js';
 import { validateDecisions } from './decisions.js';
 import { validateCommitments } from './commitments.js';
+import { remindersCountsOnly } from './external.js';
 import { MAX_NOTE_CHARS } from './notes.js';
 import { renderPage } from './render.js';
 import { reviewUrl, archiveUrl } from './links.js';
@@ -318,7 +319,7 @@ async function main() {
     console.error(`Week ${week.start}: ${statuses.join(', ')}`);
     if (review.history) {
       // A site source that isn't set up, or a week older than the Letterboxd diary on hand, is not a gap.
-      const expected = (app, w) => w.status === 'ok' || (SITE_APPS.includes(app) && ['disabled', 'out-of-range'].includes(w.status))
+      const expected = (app, w) => w.status === 'ok' || (SITE_APPS.includes(app) && ['disabled', 'out-of-range', 'no-data'].includes(w.status))
         // Portfolio is optional, and has no values before the day it was first set up.
         || (app === 'portfolio' && ['disabled', 'no-data'].includes(w.status));
       const gaps = APPS.flatMap((app) => review.history.sources[app].filter((w) => !expected(app, w)).map((w) => `${app}@${w.week}=${w.status}`));
@@ -339,6 +340,8 @@ async function main() {
     const { review: { history: _history, notes: _notes, commitments: _due, decisions: _decisions, asOf: _asOf, month: _month, ...review }, narrative, commitments } = await loadSubmission();
     // Journal text is narrative context only: the site gets the counts.
     if (review.sources?.journal) review.sources = { ...review.sources, journal: journalCountsOnly(review.sources.journal) };
+    // Reminder titles too.
+    if (review.sources?.reminders) review.sources = { ...review.sources, reminders: remindersCountsOnly(review.sources.reminders) };
     const response = await fetch(`${config.siteUrl}/api/reviews`, {
       method: 'POST',
       headers: config.ingestToken
