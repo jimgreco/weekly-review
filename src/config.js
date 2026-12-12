@@ -5,11 +5,11 @@
 // - the weekly routine (src/cli.js collect/publish) needs the app URLs and tokens, plus the site URL and ingest token;
 // - the owner's Mac (src/cli.js post-notes) needs the site URL and the notes token (NOTES_TOKEN or a token file).
 
-export const APPS = ['macros', 'workouts', 'spending', 'checklist', 'planner', 'journal', 'movies', 'wine', 'portfolio', 'reminders'];
+export const APPS = ['macros', 'workouts', 'spending', 'checklist', 'planner', 'journal', 'movies', 'wine', 'portfolio', 'reminders', 'weather'];
 // Sources the review site itself serves (src/external.js): Letterboxd,
 // CellarTracker and the reminders snapshot from Task Sidekick. The routine reads them from the site with the ingest token,
 // so they need no URL or token of their own.
-export const SITE_APPS = ['movies', 'wine', 'reminders'];
+export const SITE_APPS = ['movies', 'wine', 'reminders', 'weather'];
 export const sitePath = (app) => `/api/sources/${app}/weekly-summary`;
 
 export function loadConfig(env = process.env) {
@@ -48,6 +48,10 @@ export function loadConfig(env = process.env) {
     letterboxdUser: (env.LETTERBOXD_USER || '').trim() || null,
     cellartrackerUser: (env.CELLARTRACKER_USER || '').trim() || null,
     cellartrackerPassword: env.CELLARTRACKER_PASSWORD || null,
+    // Where to report the weather for, as "Name:lat,lon; Name:lat,lon" (up to
+    // four, town-level is plenty). Context for the review, from Open-Meteo, which
+    // needs no key. Set it to an empty value to turn the source off.
+    weatherPlaces: env.WEATHER_PLACES ?? 'New York:40.71,-74.01',
 
     // Routine side.
     sources,

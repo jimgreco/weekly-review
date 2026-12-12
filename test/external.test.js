@@ -13,7 +13,7 @@ import { headlines, renderPage } from '../src/render.js';
 import { weekRange } from '../src/week.js';
 import {
   createExternalSources, csvRecords, exportDate, parseConsumed, parseCsv, parseLetterboxdFeed,
-  parsePurchases, parseTastingNotes, remindersCountsOnly, summarizeMovies, summarizeReminders, summarizeWine,
+  parsePlaces, parsePurchases, parseTastingNotes, remindersCountsOnly, summarizeWeather, summarizeMovies, summarizeReminders, summarizeWine,
 } from '../src/external.js';
 
 const WEEK = weekRange('2026-11-30');
@@ -246,13 +246,14 @@ test('routine: reads movies and wine from the review site', async () => {
   const calls = [];
   const review = await collectWeek(config, weekRange('2026-11-02'), { fetchImpl: async (url, init) => {
     calls.push([url, init.headers.Authorization]);
-    const app = url.includes('/movies/') ? 'movies' : url.includes('/wine/') ? 'wine' : 'reminders';
+    const app = url.includes('/movies/') ? 'movies' : url.includes('/wine/') ? 'wine' : url.includes('/weather/') ? 'weather' : 'reminders';
     return { ok: true, status: 200, json: async () => ({ version: 1, app, week: { start: '2026-11-02', end: '2026-11-08' }, generatedAt: 'x', data: { status: 'ok', current: {} } }) };
   } });
   assert.deepEqual(calls, [
     ['https://review.example/api/sources/movies/weekly-summary?week=2026-11-02', 'Bearer ti'],
     ['https://review.example/api/sources/wine/weekly-summary?week=2026-11-02', 'Bearer ti'],
     ['https://review.example/api/sources/reminders/weekly-summary?week=2026-11-02', 'Bearer ti'],
+    ['https://review.example/api/sources/weather/weekly-summary?week=2026-11-02', 'Bearer ti'],
   ]);
   assert.equal(review.sources.movies.status, 'ok');
   assert.deepEqual(loadConfig({}).sources.wine, { url: null, token: null, path: '/api/sources/wine/weekly-summary' });
@@ -399,4 +400,48 @@ test('reminders: titles reach the routine but are never stored, shown or kept in
   assert.doesNotMatch(html, /Renew passport|Book flights/);
   assert.deepEqual(headlines(review), ['Reminders: 2 completed, 2 overdue']);
   assert.doesNotMatch(renderPage({ ...review, sources: { ...base, reminders: { status: 'disabled' } } }), /Reminders/);
+});
+
+test('weather: places, a week per place, and finished weeks fetched once', async () => {
+  assert.deepEqual(parsePlaces('New York:40.71,-74.01; East Hampton: 40.96 , -72.19;bad;Nowhere:999,0'), [
+    { name: 'New York', latitude: 40.71, longitude: -74.01 }, { name: 'East Hampton', latitude: 40.96, longitude: -72.19 }]);
+  assert.deepEqual(parsePlaces(''), []);
+  const daily = { time: ['2026-11-30', '2026-12-01', '2026-12-02'], temperature_2m_max: [41.6, 38.2, null], temperature_2m_min: [30.1, 29.4, 28],
+    precipitation_sum: [0, 0.42, 0.05], weather_code: [1, 63, 71] };
+  assert.deepEqual(summarizeWeather('New York', { daily }, '2026-12-01'), { name: 'New York', avgHigh: 40, avgLow: 30, wetDays: 1, days: [
+    { date: '2026-11-30', high: 42, low: 30, precipIn: 0, sky: 'partly cloudy' },
+    { date: '2026-12-01', high: 38, low: 29, precipIn: 0.42, sky: 'rain' }] });
+  assert.throws(() => summarizeWeather('x', {}, '2026-12-01'), /Open-Meteo/);
+
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'wr-ext-'));
+  let clock = Date.parse('2026-12-09T15:00:00Z');
+  const seen = [];
+  const fetchImpl = async (url) => {
+    seen.push(new URL(url));
+    return reply(JSON.stringify({ daily }));
+  };
+  const external = createExternalSources({ dataDir, weatherPlaces: 'New York:40.71,-74.01; East Hampton:40.96,-72.19', timezone: 'America/New_York' }, { fetchImpl, now: () => clock });
+  const past = await external('weather', '2026-11-30');
+  assert.deepEqual([past.status, past.places.map((p) => p.name)], ['ok', ['New York', 'East Hampton']]);
+  assert.equal(seen[0].hostname, 'api.open-meteo.com');
+  assert.deepEqual([seen[0].searchParams.get('start_date'), seen[0].searchParams.get('end_date'), seen[0].searchParams.get('temperature_unit')], ['2026-11-30', '2026-12-06', 'fahrenheit']);
+  clock += 24 * 60 * 60 * 1000;
+  await external('weather', '2026-11-30');
+  assert.equal(seen.length, 2, 'a finished week is kept');
+  // The week in progress is fetched again once the copy is a few hours old.
+  await external('weather', '2026-12-07');
+  await external('weather', '2026-12-07');
+  assert.equal(seen.length, 4);
+  clock += 4 * 60 * 60 * 1000;
+  await external('weather', '2026-12-07');
+  assert.equal(seen.length, 6);
+  assert.deepEqual(await external('weather', '2027-01-04'), { status: 'no-data' });
+  assert.deepEqual(await createExternalSources({ dataDir, weatherPlaces: '' }, { fetchImpl })('weather', '2026-11-30'), { status: 'disabled' });
+  assert.equal(loadConfig({}).weatherPlaces, 'New York:40.71,-74.01');
+  assert.equal(loadConfig({ WEATHER_PLACES: '' }).weatherPlaces, '');
+  // Context only: weather never gets a section or an email line of its own.
+  const base = { macros: { status: 'disabled' }, workouts: { status: 'disabled' }, spending: { status: 'disabled' }, checklist: { status: 'disabled' }, planner: { status: 'disabled' } };
+  const review = { week: WEEK, generatedAt: '2026-12-06T23:00:00Z', narrative: null, sources: { ...base, weather: past } };
+  assert.doesNotMatch(renderPage(review), /Weather|New York/);
+  assert.deepEqual(headlines(review), []);
 });

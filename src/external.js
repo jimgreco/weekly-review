@@ -12,7 +12,7 @@ import path from 'node:path';
 import { mean, round } from './stats.js';
 import { addDays, weekRange } from './week.js';
 
-export const EXTERNAL_APPS = ['movies', 'wine', 'reminders'];
+export const EXTERNAL_APPS = ['movies', 'wine', 'reminders', 'weather'];
 
 const LETTERBOXD_TTL_MS = 30 * 60 * 1000;
 // CellarTracker asks export clients to go easy; a collect with history asks
@@ -344,6 +344,48 @@ export function remindersCountsOnly(reminders) {
   return clean;
 }
 
+// ---- Weather: daily highs, lows and rain for the places he spends time ----
+
+const WEATHER_TTL_MS = 3 * 60 * 60 * 1000;
+// WMO weather interpretation codes, as Open-Meteo reports them.
+const WEATHER_CODES = [
+  [0, 'clear'], [2, 'partly cloudy'], [3, 'overcast'], [48, 'fog'], [57, 'drizzle'], [67, 'rain'], [77, 'snow'],
+  [82, 'rain showers'], [86, 'snow showers'], [99, 'thunderstorms'],
+];
+const weatherWord = (code) => (Number.isFinite(code) ? (WEATHER_CODES.find(([max]) => code <= max)?.[1] ?? null) : null);
+
+/** "New York:40.71,-74.01; East Hampton:40.96,-72.19" → [{name, latitude, longitude}]. Bad entries are dropped. */
+export function parsePlaces(value) {
+  return String(value ?? '').split(';').flatMap((part) => {
+    const match = /^\s*([^:]{1,60}):\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(part);
+    if (!match) return [];
+    const [latitude, longitude] = [Number(match[2]), Number(match[3])];
+    if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return [];
+    return [{ name: match[1].trim(), latitude, longitude }];
+  }).slice(0, 4);
+}
+
+/** One place's week from an Open-Meteo daily response; days after `today` are left out. */
+export function summarizeWeather(name, body, today) {
+  const d = body?.daily;
+  if (!d || !Array.isArray(d.time)) throw new Error('Open-Meteo: unexpected response');
+  const number = (list, i) => (Array.isArray(list) && Number.isFinite(list[i]) ? list[i] : null);
+  const days = d.time.flatMap((date, i) => (date > today ? [] : [{
+    date,
+    high: round(number(d.temperature_2m_max, i)),
+    low: round(number(d.temperature_2m_min, i)),
+    precipIn: round(number(d.precipitation_sum, i), 2),
+    sky: weatherWord(number(d.weather_code, i)),
+  }]));
+  return {
+    name,
+    avgHigh: round(mean(days.map((x) => x.high))),
+    avgLow: round(mean(days.map((x) => x.low))),
+    wetDays: days.filter((x) => x.precipIn >= 0.1).length,
+    days,
+  };
+}
+
 // ---- Fetching and the copy on disk ----
 
 function createCache(file, ttlMs, download, now, usable = () => true) {
@@ -452,11 +494,47 @@ export function createExternalSources(config, { fetchImpl = fetch, now = Date.no
     return body.snapshot;
   };
 
+  // Weather is public, so finished weeks are kept on disk for good; a week
+  // still in progress is fetched again after a few hours.
+  const places = parsePlaces(config.weatherPlaces);
+  const weatherFile = path.join(dir, 'weather.json');
+  const weather = async (week) => {
+    const today = new Date(now()).toISOString().slice(0, 10);
+    let stored = {};
+    try { stored = JSON.parse(await readFile(weatherFile, 'utf8')); } catch { /* none yet */ }
+    const key = `${week.start}|${places.map((p) => `${p.name}:${p.latitude},${p.longitude}`).join(';')}`;
+    const kept = stored[key];
+    if (kept && (kept.final || now() - Date.parse(kept.fetchedAt) < WEATHER_TTL_MS)) return kept.places;
+    const found = [];
+    for (const place of places) {
+      const query = new URLSearchParams({
+        latitude: String(place.latitude), longitude: String(place.longitude),
+        daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code',
+        temperature_unit: 'fahrenheit', precipitation_unit: 'inch', timezone: config.timezone || 'America/New_York',
+        start_date: week.start, end_date: week.end,
+      });
+      const body = JSON.parse((await download(fetchImpl, `https://api.open-meteo.com/v1/forecast?${query}`, 'Open-Meteo')).toString('utf8'));
+      found.push(summarizeWeather(place.name, body, today));
+    }
+    stored[key] = { fetchedAt: new Date(now()).toISOString(), final: week.end < addDays(today, -1), places: found };
+    // Keep the file small: the newest 80 weeks.
+    const trimmed = Object.fromEntries(Object.entries(stored).sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, 80));
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFile(`${weatherFile}.tmp`, JSON.stringify(trimmed), { mode: 0o600 });
+    await rename(`${weatherFile}.tmp`, weatherFile);
+    return found;
+  };
+
   /** One source's `data` for the week starting `monday`; never throws. */
   return async (app, monday) => {
     const week = weekRange(monday);
     const prev = weekRange(addDays(monday, -7));
     try {
+      if (app === 'weather') {
+        if (!places.length) return { status: 'disabled' };
+        if (week.start > new Date(now()).toISOString().slice(0, 10)) return { status: 'no-data' };
+        return { status: 'ok', places: await weather(week) };
+      }
       if (app === 'reminders') {
         if (!config.tasksUrl || !config.tasksToken) return { status: 'disabled' };
         return summarizeReminders(await reminders(), week, prev);
