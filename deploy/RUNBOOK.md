@@ -268,6 +268,16 @@ The review reads what was completed, added and left overdue in Apple Reminders. 
 1. **Task Sidekick:** follow `deploy/RUNBOOK.md` §8 in `jimgreco/reminders-ai` (one migration, then the app build that sends the snapshot).
 2. **Check:** `node --env-file=.env src/cli.js collect --current --out /tmp/review.json` prints `reminders=ok`. `reminders=no-data` means the phone has not reported yet (open Task Sidekick once); `reminders=error (Task Sidekick: HTTP 500)` usually means the migration has not been applied; `reminders=disabled` means §6 is not set up.
 
+## 10. Weather (optional)
+
+The site reports the week's weather to the routine as context (Open-Meteo, no account or key). It is on by default for New York. To add the other house, or change the places, set in `~/deploy/weekly-review.env` and recreate the container as in §4 step 2:
+
+```
+WEATHER_PLACES=New York:40.71,-74.01; East Hampton:40.96,-72.19
+```
+
+Up to four places, as `Name:latitude,longitude`; town-level coordinates are enough. An empty value turns the source off.
+
 ## Rotating or revoking
 
 - **Task Sidekick link:** make a new token (reminders-ai `deploy/RUNBOOK.md` §7), replace `COMMITMENTS_TOKEN_SHA256` there and `TASKS_COMMITMENTS_TOKEN` in `weekly-review.env`, and recreate both containers. Clearing either of the site's two variables turns the link off; reminders already made stay in Reminders.

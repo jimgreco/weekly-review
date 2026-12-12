@@ -165,7 +165,8 @@ test('http: POST /api/reviews needs the ingest token and valid JSON', async () =
 
   assert.equal((await call(handler, { method: 'POST', url: '/api/reviews', headers: json, body: submission() })).status, 404);
   assert.equal((await call(handler, { method: 'POST', url: '/api/reviews', headers: { ...json, authorization: 'Bearer wrong-token-wrong-token' }, body: submission() })).status, 404);
-  assert.equal((await call(handler, { method: 'GET', url: '/api/reviews', headers: auth })).status, 405);
+  assert.equal((await call(handler, { method: 'PUT', url: '/api/reviews', headers: auth })).status, 405);
+  assert.equal((await call(handler, { method: 'GET', url: '/api/reviews', headers: auth })).status, 400, 'a read needs a week');
   assert.equal((await call(handler, { method: 'POST', url: '/api/reviews', headers: { authorization: auth.authorization }, body: submission() })).status, 415);
   assert.equal((await call(handler, { method: 'POST', url: '/api/reviews', headers: auth, body: '{nope' })).status, 400);
   assert.equal((await call(handler, { method: 'POST', url: '/api/reviews', headers: auth, body: 'x'.repeat(600 * 1024) })).status, 413);
@@ -342,4 +343,30 @@ test('journal: the page shows counts and themes, not entries', async () => {
   // Reviews stored before the journal existed still render.
   const { journal: _j, ...old } = sources();
   assert.ok(!renderPage({ ...review, sources: old }).includes('<h2>Journal</h2>'));
+});
+
+test('last review: the routine reads last week\'s narrative back, text only', async () => {
+  const { collectLastReview } = await import('../src/sources.js');
+  const store = createStore(await mkdtemp(path.join(tmpdir(), 'wr-')));
+  const config = { linkSecret: SECRET, publicUrl: 'http://x', ingestTokenSha256: SHA };
+  const handler = createHandler(config, store);
+  await store.save({ week: { start: '2026-10-26', end: '2026-11-01' }, generatedAt: '2026-11-01T23:00:00.000Z', sources: {}, narrative: { text: 'Last week, in short.', model: null }, sentAt: null });
+  const get = (week, token = TOKEN) => call(handler, { url: `/api/reviews?week=${week}`, headers: { authorization: `Bearer ${token}` } });
+  assert.equal((await get('2026-10-26', 'wrong-token-wrong-token-12')).status, 404);
+  assert.equal((await get('2026-10-27')).status, 400);
+  assert.deepEqual(JSON.parse((await get('2026-10-26')).body), { week: '2026-10-26', narrative: 'Last week, in short.', generatedAt: '2026-11-01T23:00:00.000Z' });
+  assert.deepEqual(JSON.parse((await get('2026-10-19')).body), { week: '2026-10-19', narrative: null, generatedAt: null });
+  assert.doesNotMatch((await get('2026-10-26')).body, /\?t=|http/, 'never the private link');
+
+  const viaSite = (body, status = 200) => async (url, init) => {
+    assert.equal(url, 'https://review.example/api/reviews?week=2026-10-26');
+    assert.equal(init.redirect, 'error');
+    return { ok: status === 200, status, json: async () => body };
+  };
+  const routine = { siteUrl: 'https://review.example', ingestToken: 'ti' };
+  assert.deepEqual(await collectLastReview(routine, WEEK, { fetchImpl: viaSite({ week: '2026-10-26', narrative: 'Last week, in short.' }) }),
+    { lastReview: { week: '2026-10-26', text: 'Last week, in short.' }, status: 'ok' });
+  assert.deepEqual(await collectLastReview(routine, WEEK, { fetchImpl: viaSite({ week: '2026-10-26', narrative: null }) }), { lastReview: null, status: 'none' });
+  assert.deepEqual(await collectLastReview(routine, WEEK, { fetchImpl: viaSite({}, 404) }), { lastReview: null, status: 'error', error: 'HTTP 404' });
+  assert.deepEqual(await collectLastReview({}, WEEK), { lastReview: null, status: 'disabled' });
 });

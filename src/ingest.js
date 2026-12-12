@@ -38,7 +38,7 @@ export function validateSubmission(body) {
   const sources = review.sources;
   if (!sources || typeof sources !== 'object') fail('review.sources is required');
   // These joined later, so a submission without them is still valid.
-  const OPTIONAL = new Set(['journal', 'movies', 'wine', 'portfolio', 'reminders']);
+  const OPTIONAL = new Set(['journal', 'movies', 'wine', 'portfolio', 'reminders', 'weather']);
   for (const app of APPS) {
     if (OPTIONAL.has(app) && sources[app] === undefined) continue;
     if (typeof sources[app]?.status !== 'string') fail(`review.sources.${app}.status is required`);

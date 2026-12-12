@@ -41,6 +41,7 @@ The Mac step adds a `## Beyond the apps` section: what the owner built in Claude
 
 | Portfolio | net worth at the week's close, the change split into deposits, accounts added or closed and market movement, month to date, the biggest movers, and which values are stale. The day-to-day estimate; the Budget sheet's month-ends, read through the Sheets connector, are the definitive figures. |
 | Reminders (`reminders`) | from the iPhone's latest snapshot, held by Task Sidekick: reminders completed and added in the week, by list, and what is open and overdue as of the snapshot. Titles are for the narrative only: the site stores and shows counts, like the journal. |
+| Weather (`weather`) | daily highs, lows and rain for the places in `WEATHER_PLACES` (Open-Meteo, no key). Context for the narrative only; it is never shown on the page or in the email. |
 | Letterboxd (`movies`) | films logged in the diary that week: date, title, year, rating, rewatch, liked, the start of a review; counts and average rating against last week |
 | CellarTracker (`wine`) | bottles opened (wine, vintage, colour, varietal, region, value, note) bottles bought (quantity, price) and his tasting notes (score, text, and whether the wine came from the cellar), with totals against last week |
 
@@ -112,7 +113,7 @@ Every form post needs the session cookie (`SameSite=Lax`) plus a token derived f
   - `post` posts a pulse, decision brief or monthly roll-up (`--send` emails it once);
   - `decisions pull` / `decisions push` (on the owner's Mac) read and replace the decision register.
   `collect --current` collects the week in progress, and `collect --month` the last week of last month with the history to cover that month and the one before.
-- `routine/WEEKLY_REVIEW.md` holds the routine's steps and the narrative rules. The routine also has **read-only** Gmail, Google Calendar and Drive/Docs/Sheets/Slides connectors (write tools are excluded in the routine's connector settings) for week context in `## Beyond the apps` and `## Next week`. It also reads the `Budget <year>` sheet for the definitive month-end net worth, the wine storage sensors' alarm emails, and, through the Spotify connector's `search`, the week's podcasts. The routine's prompt just points at it.
+- `routine/WEEKLY_REVIEW.md` holds the routine's steps and the narrative rules. The routine also has **read-only** Gmail, Google Calendar and Drive/Docs/Sheets/Slides connectors (write tools are excluded in the routine's connector settings) for week context in `## Beyond the apps` and `## Next week`. It also reads the `Budget <year>` sheet for the definitive month-end net worth, the wine storage sensors' alarm emails, restaurant reservations, the Location, school and partner calendars, and, through the Spotify connector's `search`, the week's podcasts. Most of that is context: `routine/WEEKLY_REVIEW.md` ("Editing") has the rule that a source is reported only when it has something to say. The routine's prompt just points at it.
 - `routine/CLAUDE_CODE_SUMMARY.md` holds the Mac task's steps and summary rules; `scripts/claude-code-digest.mjs` builds the local digest it summarises (typed messages and final replies only, secrets redacted, capped at ~60k chars; never tool inputs or outputs).
 - `src/commitments.js` validates and stores the commitments loop (propose, decide, score, history).
 - `src/tasks.js` sends accepted commitments to Task Sidekick and reads the check-offs back.
@@ -121,6 +122,7 @@ Every form post needs the session cookie (`SameSite=Lax`) plus a token derived f
 - `src/home.js` serves `/home` and `/decisions` for the signed-in owner.
 - `src/server.js` is the review site:
   - `POST /api/reviews` takes the ingest token, validates the review and stores it. It emails at most once per week, even if two posts race.
+  - `GET /api/reviews?week=<monday>` returns that week's narrative text to the routine (ingest token; never the private link). `collect` reads last week's into `lastReview`, so each review can follow up on the one before.
   - `GET /r/<monday>?t=…` and `GET /archive?t=…` serve HMAC-signed private pages.
   - `POST /r/<monday>/commitments?t=…` (form fields `id`, `decision` = `accept`, `decline` or `undo`) records a choice on one of the commitments that review proposed and redirects back to the page. It takes the page's own link token and refuses a cross-site `Origin`.
   - `POST /api/posts` takes the ingest token and a `{kind, key, text}` post, stores it and emails it at most once. A decision brief must name a decision in the register. `GET /p/<kind>/<key>?t=…` serves it.
