@@ -165,7 +165,7 @@ export function exportDate(value) {
 
 const amount = (value) => {
   const n = Number(String(value ?? '').replace(/[$,\s]/g, ''));
-  return value !== '' && value != null && Number.isFinite(n) ? n : null;
+  return value !== '' && value != null && Number.isFinite(n) ? round(n, 2) : null;
 };
 // CellarTracker writes a non-vintage wine as 1001.
 const vintage = (value) => (/^\d{4}$/.test(value ?? '') && value !== '1001' ? Number(value) : null);

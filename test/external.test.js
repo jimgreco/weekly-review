@@ -75,7 +75,7 @@ test('letterboxd: summarises the week against the one before', () => {
 const CONSUMED = `"iConsumed","iWine","Type","Consumed","Size","ShortType","Value","ConsumptionNote","Vintage","Wine","Country","Region","Color","Varietal","MasterVarietal"\r
 "1","10","Drank from my cellar","12/2/2026","750ml","Drank","85.5","With ""the"" roast,\nvery good","2016","Produttori del Barbaresco Barbaresco","Italy","Piedmont","Red","Nebbiolo","Nebbiolo"\r
 "2","11","Drank from my cellar","12/5/2026","750ml","Drank","","","1001","Krug Champagne Grande Cuvée","France","Champagne","White - Sparkling","Champagne Blend","Champagne Blend"\r
-"3","12","Drank from my cellar","11/25/2026","750ml","Drank","40","","2020","Some Riesling","Germany","Mosel","White","Riesling","Riesling"\r
+"3","12","Drank from my cellar","11/25/2026","750ml","Drank","40.0041","","2020","Some Riesling","Germany","Mosel","White","Riesling","Riesling"\r
 "4","13","Drank from my cellar","","750ml","Drank","40","","2020","Undated","Germany","Mosel","White","Riesling","Riesling"\r
 `;
 const PURCHASES = `"iWine","iPurchase","PurchaseDate","StoreName","Price","Quantity","Vintage","Wine","Country","Region","Color","Varietal"
