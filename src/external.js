@@ -48,7 +48,16 @@ function xmlField(item, tag) {
 // "Watched on …" line when there is none.
 function reviewText(html) {
   if (!html) return null;
-  const text = decodeEntities(html.replace(/<\/p>|<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, ''))
+  // Strip tags until none are left, so a tag split around another one
+  // ("<scr<b>ipt>") can't survive. The result is plain text and is escaped
+  // again wherever it is shown.
+  let stripped = html.replace(/<\/p>|<br\s*\/?>/gi, '\n');
+  let before;
+  do {
+    before = stripped;
+    stripped = stripped.replace(/<[^>]*>/g, '');
+  } while (stripped !== before);
+  const text = decodeEntities(stripped)
     .split('\n').map((l) => l.trim()).filter(Boolean)
     .filter((l) => !/^Watched on /.test(l) && l !== 'This review may contain spoilers.')
     .join(' ');

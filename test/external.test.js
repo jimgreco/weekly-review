@@ -53,6 +53,8 @@ test('letterboxd: reads diary entries and skips lists', () => {
     rewatch: false, liked: true, review: 'Slow, but the last act lands. Worth it.' });
   assert.equal(entries[1].review, null, 'the default "Watched on" line is not a review');
   assert.equal(entries[2].rating, null);
+  const nested = parseLetterboxdFeed(feed(item({ id: 'n', title: 'X', year: 2000, date: '2026-12-01', body: '<p>fine <scr<b>ipt>alert(1)</scr</b>ipt> text</p>' })));
+  assert.equal(nested[0].review, 'fine alert(1) text', 'tags nested inside tags are stripped too');
   assert.throws(() => parseLetterboxdFeed('<html>blocked</html>'), /RSS/);
 });
 
