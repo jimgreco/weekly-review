@@ -199,6 +199,9 @@ function portfolio(s) {
   const q = s.quality ?? {};
   const pct = (p) => (p == null ? '' : `${signed(p, 2, '%')}`);
   const delta = (n) => (n == null ? '—' : `${n < 0 ? '−' : n > 0 ? '+' : ''}${money(n)}`);
+  // Accounts appearing in (or leaving) the app move the total without being a
+  // gain or loss, so the week's change and its percentage mean nothing then.
+  const added = Boolean(c.accountsAddedOrClosed);
   const stale = [...(q.staleManual ?? []), ...(q.staleLinked ?? [])];
   const problems = (q.connectionProblems ?? []).map((p) => p.institution).filter(Boolean);
   const movers = (c.movers ?? []).slice(0, 6).map((m) => `
@@ -210,8 +213,8 @@ function portfolio(s) {
     ${problems.length ? `<p class="warn">Needs reconnecting: ${problems.map(esc).join(', ')}.</p>` : ''}
     <div class="stats">
       ${stat('Net worth', money(c.netWorth))}
-      ${stat('This week', delta(c.change), esc(pct(c.changePct)))}
-      ${stat('Market', delta(c.market), c.deposits ? `${delta(c.deposits)} deposits` : '')}
+      ${added ? stat('Market this week', delta(c.market)) : stat('This week', delta(c.change), esc(pct(c.changePct)))}
+      ${added ? stat('Accounts added or closed', delta(c.accountsAddedOrClosed), 'not a gain or loss') : stat('Market', delta(c.market), c.deposits ? `${delta(c.deposits)} deposits` : '')}
       ${s.monthToDate ? stat('Month to date', delta(s.monthToDate.change), esc(pct(s.monthToDate.changePct))) : ''}
     </div>
     ${movers ? `<table class="table"><thead><tr><th>Moved most</th><th class="num">Value</th><th class="num">Change</th></tr></thead><tbody>${movers}</tbody></table>` : ''}`;
@@ -460,7 +463,8 @@ export function headlines(review) {
     movies: (m) => `Films: ${m.current.count} watched${m.current.avgRating != null ? `, average ${fmt(m.current.avgRating, 1)}/5` : ''}`,
     wine: (w) => `Wine: ${w.current.bottles} ${w.current.bottles === 1 ? 'bottle' : 'bottles'} opened, ${w.current.purchasedBottles} bought`,
     // The email carries the direction only; amounts stay on the private page.
-    portfolio: (p) => `Portfolio: ${p.current.changePct == null ? 'no change figure' : `${signed(p.current.changePct, 1, '%')} on the week`}${p.partialWeek ? ' so far' : ''}`,
+    portfolio: (p) => (p.current.accountsAddedOrClosed ? 'Portfolio: accounts were added or closed this week, so there is no clean change figure'
+      : `Portfolio: ${p.current.changePct == null ? 'no change figure' : `${signed(p.current.changePct, 1, '%')} on the week`}${p.partialWeek ? ' so far' : ''}`),
   };
   const out = [];
   for (const [key, line] of Object.entries(lines)) {
