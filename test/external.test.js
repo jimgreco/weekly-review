@@ -316,6 +316,14 @@ test('portfolio: a regular app source with its own page section and a percent-on
   assert.match(setupHtml, /Accounts added or closed/);
   assert.doesNotMatch(setupHtml, /100\.7/);
   assert.deepEqual(headlines(setup), ['Portfolio: accounts were added or closed this week, so there is no clean change figure']);
+  // Portfolio now leaves added accounts out of the change (and says so with netWorthChange): show it as the week's change.
+  const clean = { ...review, sources: { ...base, portfolio: { ...portfolio, current: { ...portfolio.current, change: -80000, changePct: -6.5, netWorthChange: 4300000, accountsAddedOrClosed: 4380000, market: -85000 } } } };
+  const cleanHtml = renderPage(clean);
+  assert.match(cleanHtml, /This week/);
+  assert.match(cleanHtml, /−6\.50%/);
+  assert.match(cleanHtml, /moved the total by \+\$4,380,000, not counted as a gain or loss/);
+  assert.doesNotMatch(cleanHtml, /4,300,000/);
+  assert.deepEqual(headlines(clean), ['Portfolio: −6.5% on the week']);
   assert.doesNotMatch(renderPage({ ...review, sources: { ...base } }), /Portfolio/);
   assert.match(renderPage({ ...review, sources: { ...base, portfolio: { status: 'no-data', firstDay: null } } }), /no values for this week/);
   assert.equal(validateSubmission({ review: { week: { start: WEEK.start, end: WEEK.end }, generatedAt: review.generatedAt, sources: { ...base, portfolio } } }).review.sources.portfolio.asOf, '2026-12-06');
