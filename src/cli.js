@@ -22,7 +22,7 @@
 //       Portfolio app with the address to look each up by, and record today's value
 //       for one. Portfolio's weekly-summary token (or the proxy); the app refuses a
 //       value more than 20% from the last one.
-//   node src/cli.js watches list | set --id <watch id> --price <dollars>
+//   node src/cli.js watches list | set --id <watch id> --price <dollars> | set-account --id <account id> --value <dollars>
 //       The monthly watch-value routine (routine/WATCH_VALUES.md): list the watches in
 //       Portfolio by brand and reference, and record today's market price for one.
 //       Same token; the app refuses a price more than 20% from the last one.
@@ -295,7 +295,7 @@ async function main() {
         const found = await call('/api/watch-values');
         if (!found || !Array.isArray(found.watches)) throw new Error('unexpected response shape');
         await output(JSON.stringify(found, null, 2));
-        console.error(`${found.watches.length} watches as of ${found.asOf}`);
+        console.error(`${found.watches.length} watch holdings and ${(found.accounts ?? []).length} watch accounts as of ${found.asOf}`);
         return;
       }
       if (args[0] === 'set') {
@@ -307,7 +307,16 @@ async function main() {
         console.log(`Recorded ${saved.price} for watch ${saved.id} on ${saved.day} (was ${saved.previous})`);
         return;
       }
-      throw new Error('Usage: node src/cli.js watches <list | set --id <watch id> --price <dollars>>');
+      if (args[0] === 'set-account') {
+        const id = option('--id');
+        const value = Number(option('--value'));
+        if (!/^\d{1,9}$/.test(id ?? '')) throw new Error('--id <account id> is required');
+        if (!Number.isFinite(value) || value <= 0) throw new Error('--value <dollars> must be a positive number');
+        const saved = await call(`/api/watch-values/accounts/${id}`, { method: 'POST', body: JSON.stringify({ value }) });
+        console.log(`Recorded ${saved.value} for watch account ${saved.id} on ${saved.day} (was ${saved.previous})`);
+        return;
+      }
+      throw new Error('Usage: node src/cli.js watches <list | set --id <watch id> --price <dollars> | set-account --id <account id> --value <dollars>>');
     }
     if (command === 'vehicles') {
       if (args[0] === 'list') {
