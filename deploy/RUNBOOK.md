@@ -271,6 +271,16 @@ A monthly routine keeps the watches in Portfolio current from public market pric
 
 To stop it, disable the routine, or remove `WATCH_VALUES_WRITE` from `portfolio.env`.
 
+## 8d. Vehicle values (optional)
+
+A monthly routine keeps the vehicles in Portfolio current from public used-car guide values (`routine/VEHICLE_VALUES.md`). It needs §8 first.
+
+1. **Portfolio app:** follow `deploy/RUNBOOK.md` §10 in `jimgreco/portfolio_tracker`: set `VEHICLE_VALUES_WRITE=true` in `portfolio.env` and recreate the service (no migration). In the app, add each vehicle as a manual asset account in the **Vehicles** category with a first value, and notes lines `Vehicle: 2021 BMW X3 xDrive30i`, `Mileage: 26000 on 2026-12-13, 10000 a year`, `Condition: Good` and `ZIP: 10016`.
+2. **Check:** `node --env-file=.env src/cli.js vehicles list` on the Mac prints the vehicles with their details and estimated mileage.
+3. **Routine** (claude.ai/code): a new routine in the `weekly-review` environment, repository `jimgreco/weekly-review`, monthly (for example the 4th of the month), prompt "Follow routine/VEHICLE_VALUES.md in this repository exactly.", tools Bash, Read, Write, WebSearch and WebFetch, no connectors.
+
+To stop it, disable the routine, or remove `VEHICLE_VALUES_WRITE` from `portfolio.env`.
+
 ## 9. Reminders (optional)
 
 The review reads what was completed, added and left overdue in Apple Reminders. It needs §6 (the Task Sidekick link) and nothing else here: the site reads the iPhone's snapshot with `TASKS_API_URL` and `TASKS_COMMITMENTS_TOKEN`, and the cloud environment needs no change.

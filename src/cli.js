@@ -26,6 +26,11 @@
 //       The monthly watch-value routine (routine/WATCH_VALUES.md): list the watches in
 //       Portfolio by brand and reference, and record today's market price for one.
 //       Same token; the app refuses a price more than 20% from the last one.
+//   node src/cli.js vehicles list | set --id <account id> --value <dollars>
+//       The monthly vehicle-value routine (routine/VEHICLE_VALUES.md): list the vehicles
+//       in Portfolio with year, model, trim, mileage, condition and ZIP, and record
+//       today's value for one. Same token; the app refuses a value more than 15% from
+//       the last one.
 //   node src/cli.js decisions pull [--out decisions.json] | push --file decisions.json
 //       On the owner's Mac: read or replace the decision register on the site (notes token).
 //   node src/cli.js publish --in review.json [--narrative narrative.md] [--commitments commitments.json] [--model id] [--send]
@@ -267,10 +272,10 @@ async function main() {
     return;
   }
 
-  if (command === 'homes' || command === 'watches') {
+  if (command === 'homes' || command === 'watches' || command === 'vehicles') {
     const { url, token } = config.sources.portfolio;
     if (!url || (!token && !config.authViaProxy)) throw new Error('PORTFOLIO_API_URL and PORTFOLIO_SUMMARY_TOKEN (or AUTH_VIA_PROXY=1) are required');
-    const what = command === 'homes' ? 'home' : 'watch';
+    const what = { homes: 'home', watches: 'watch', vehicles: 'vehicle' }[command];
     const call = async (path, init = {}) => {
       const response = await fetch(`${url}${path}`, {
         ...init,
@@ -303,6 +308,25 @@ async function main() {
         return;
       }
       throw new Error('Usage: node src/cli.js watches <list | set --id <watch id> --price <dollars>>');
+    }
+    if (command === 'vehicles') {
+      if (args[0] === 'list') {
+        const found = await call('/api/vehicle-values');
+        if (!found || !Array.isArray(found.vehicles)) throw new Error('unexpected response shape');
+        await output(JSON.stringify(found, null, 2));
+        console.error(`${found.vehicles.length} vehicles as of ${found.asOf}`);
+        return;
+      }
+      if (args[0] === 'set') {
+        const id = option('--id');
+        const value = Number(option('--value'));
+        if (!/^\d{1,9}$/.test(id ?? '')) throw new Error('--id <account id> is required');
+        if (!Number.isFinite(value) || value <= 0) throw new Error('--value <dollars> must be a positive number');
+        const saved = await call(`/api/vehicle-values/${id}`, { method: 'POST', body: JSON.stringify({ value }) });
+        console.log(`Recorded ${saved.value} for vehicle ${saved.id} on ${saved.day} (was ${saved.previous})`);
+        return;
+      }
+      throw new Error('Usage: node src/cli.js vehicles <list | set --id <account id> --value <dollars>>');
     }
     if (args[0] === 'list') {
       const found = await call('/api/home-values');
@@ -451,7 +475,7 @@ async function main() {
     return;
   }
 
-  console.error('Usage: node src/cli.js <collect|publish|render|link|post|posts|context|evidence|homes|watches|decisions|post-notes> [options]; see the top of src/cli.js');
+  console.error('Usage: node src/cli.js <collect|publish|render|link|post|posts|context|evidence|homes|watches|vehicles|decisions|post-notes> [options]; see the top of src/cli.js');
   process.exitCode = 2;
 }
 
