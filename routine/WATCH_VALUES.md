@@ -18,9 +18,11 @@ The cloud environment, its variables and its network secrets are the ones `routi
 
    Never sign in, fill in a form, page through search results on a marketplace, or read a site that blocks you (a bot check or an error page): move on to another source. Don't use Rolex's own retail list price, auction estimates, forum posts, or prices in another currency.
 
-   Collect at least **three** US-dollar prices for the same reference, in pre-owned condition, matching the `name`'s dial and bracelet where it names them (a diamond or mother-of-pearl dial and the bracelet type change the price a lot, so a plain-dial listing is not a match for a diamond-dial watch). Note each price with its source. A guide's single market figure counts as one price.
+   Collect US-dollar prices for the same reference, in pre-owned condition, matching the `name`'s dial and bracelet where it names them (a diamond or mother-of-pearl dial and the bracelet type change the price a lot, so a plain-dial listing is not a match for a diamond-dial watch). Note each price with its source. A guide's single market figure, or a dealer page's stated market value for the reference (for example Luxury Bazaar's "Market Value"), counts as one price. A listing that is marked sold or out of stock still counts if it shows its price.
    - The price for the watch is the **median** of what you collected, rounded to whole dollars.
-   - Fewer than three matching prices, or prices that disagree by more than 30% from lowest to highest: don't guess. Skip the watch and say why.
+   - With three or more matching prices, use them if they disagree by no more than 30% from lowest to highest.
+   - With exactly two, use them only if they are within 20% of each other.
+   - With fewer than two, or prices further apart than that: don't guess. Skip the watch and say why.
 3. **Check it before recording.** Work out the change from the watch's current `price` (or, for an account, its `value`). Do not record a price that:
    - is more than `maxMovePct` percent away from the current price (the app refuses it too); or
    - is exactly the current price and `lastValued` is within the last 25 days (nothing to add).
