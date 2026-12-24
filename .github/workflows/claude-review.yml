@@ -98,3 +98,8 @@ jobs:
             echo "::error::Claude found a problem that should not ship. See the comments on the pull request."
             exit 1
           fi
+
+      - name: Say why the review did not run
+        if: failure() && steps.scope.outputs.run == 'true'
+        run: |
+          jq -r '[.. | objects | select(.type? == "result")] | last | "is_error=\(.is_error) status=\(.api_error_status // "none") message=\((.result // (.errors // [] | join("; "))) | tostring | .[0:300])"' "$RUNNER_TEMP/claude-execution-output.json"
