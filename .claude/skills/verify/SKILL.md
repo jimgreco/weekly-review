@@ -18,10 +18,9 @@ npm test
 ## 2. Run it
 
 ```bash
-cp .env.example .env    # fill local values; PORT defaults to 8790
-npm start
+LINK_SECRET=$(openssl rand -hex 32) DATA_DIR=/tmp/weekly-review PORT=8790 npm start   # http://127.0.0.1:8790
 ```
-Do not point a local run at the production apps' tokens unless the task is specifically about a live source.
+The server reads its environment, not a `.env` file; `.env.example` lists every variable. To post a review, also set `INGEST_TOKEN_SHA256` to the hex SHA-256 of a token you make up. Do not point a local run at the production apps' tokens unless the task is specifically about a live source.
 
 
 ## 3. Exercise the change
