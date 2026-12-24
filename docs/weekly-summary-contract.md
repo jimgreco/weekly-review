@@ -1,6 +1,6 @@
 # Weekly summary endpoint contract
 
-Each app (Macrovana, Rep Mix Burn, Spending, Ritual Cue, Week of Us, Journal) exposes one read-only endpoint. The weekly-review routine calls all six every Sunday evening, then writes the analysis.
+Each app (Macrovana, Rep Mix Burn, Spending, Ritual Cue, Week of Us, Journal, Portfolio) exposes one read-only endpoint. The weekly-review routine calls all seven every Sunday evening, then writes the analysis.
 
 ## Request
 
@@ -74,7 +74,7 @@ Where the app has a read path (`store.read()`, a plain `SELECT`), use it.
 
 ## Sources served by the review site
 
-`movies` (Letterboxd), `wine` (CellarTracker) and `reminders` (the iPhone's snapshot, held by Task Sidekick) have no weekly-summary endpoint of their own. The review site answers for them at `GET /api/sources/<movies|wine|reminders>/weekly-summary?week=YYYY-MM-DD`, with the **ingest** token and the same 404, 400 and envelope rules as above. `src/external.js` is the spec.
+`movies` (Letterboxd), `wine` (CellarTracker), `reminders` (the iPhone's snapshot, held by Task Sidekick) and `weather` (Open-Meteo) have no weekly-summary endpoint of their own. The review site answers for them at `GET /api/sources/<movies|wine|reminders|weather>/weekly-summary?week=YYYY-MM-DD`, with the **ingest** token and the same 404, 400 and envelope rules as above. `src/external.js` is the spec.
 
 - **movies** `data`: `{status: "ok", current: {count, rewatches, avgRating, liked, reviews, films: [{date, title, year, rating, rewatch, liked, review}]}, previous: {count, rewatches, avgRating} | null, fetchedAt, stale}`. Dates are Letterboxd's watched dates. `review` is the first 400 characters, or null. A week that ends before the oldest diary entry the site has seen is `{status: "out-of-range", oldestEntry}`.
 - **wine** `data`: `{status: "ok", current: {bottles, value, byColor, purchasedBottles, purchaseSpend, wines: [{date, wine, vintage, color, varietal, country, region, size, how, value, note}], purchases: [{date, wine, vintage, color, varietal, country, region, quantity, price, store}], tastingNotes, tastedElsewhere, notes: [{date, wine, vintage, color, varietal, country, region, score, liked, note, fromCellar}]}, previous: {bottles, value, purchasedBottles, purchaseSpend, tastingNotes, tastedElsewhere}, fetchedAt, stale}`. It reads the `Consumed`, `Purchase` and `Notes` tables of CellarTracker's CSV export; a non-vintage wine has `vintage: null`. `notes` are the owner's own tasting notes dated in the week (text cut at 700 characters); `fromCellar` is false when no bottle of that wine was consumed from the cellar that week, and `tastedElsewhere` counts those. If the `Notes` table can't be read, `notes`, `tastingNotes` and `tastedElsewhere` are null and the rest is unaffected.

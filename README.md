@@ -9,13 +9,13 @@ Every Sunday evening, a Claude Code cloud routine does three things:
 ```
  cloud routine (Sunday 23:00 UTC)                         review site (EC2)
  ┌──────────────────────────────────┐   POST /api/reviews  ┌───────────────────────┐
- │ cli.js collect ──► 6 × GET        │ ───────────────────► │ store JSON, email link│
+ │ cli.js collect ──► 7 × GET        │ ───────────────────► │ store JSON, email link│
  │ Claude writes the narrative       │   (ingest token)     │ serve /r/<week>?t=…   │
  │ cli.js publish                    │                      └───────────────────────┘
  └──────────────────────────────────┘
           │ GET /api/weekly-summary?week=<monday>  (one read-only token per app)
           ▼
- Macrovana · Rep, Mix, Burn · Spending · Ritual Cue · Week of Us · Journal
+ Macrovana · Rep, Mix, Burn · Spending · Ritual Cue · Week of Us · Journal · Portfolio
 
  review site ── Letterboxd RSS, CellarTracker export ──► GET /api/sources/<movies|wine>/weekly-summary
    (the routine reads these two from the site, with the ingest token)
@@ -104,15 +104,19 @@ Every form post needs the session cookie (`SameSite=Lax`) plus a token derived f
 
 ## Pieces
 
-- `src/sources.js` calls the six app endpoints and the site's two. It never follows redirects with a token.
-- `src/external.js` is the site's side of Letterboxd and CellarTracker: download, parse, keep a copy, summarise a week.
+- `src/sources.js` calls the seven app endpoints and the site's four. It never follows redirects with a token.
+- `src/external.js` is the site's side of Letterboxd and CellarTracker: download, parse, keep a copy, summarise a week. It also summarises the reminders snapshot and the weather.
 - `src/cli.js` has these commands:
   - `collect` writes the review JSON;
   - `publish` posts it with the narrative (`--send` emails once per week; `--resend` deliberately emails again; `--commitments` adds the scores and next week's proposals);
   - `render` previews the page locally;
   - `link` prints a week's private link on the site;
   - `post-notes` (on the owner's Mac) stores the week's Claude Code summary on the site;
-  - `post` posts a pulse, decision brief or monthly roll-up (`--send` emails it once);
+  - `post` posts a pulse, decision brief, monthly roll-up or check-in (`--send` emails it once);
+  - `posts get` reads a post back (`--owner` on the owner's Mac, with the notes token);
+  - `context get` / `pull` / `push` read and replace a routine's standing context (`pull` and `push` on the owner's Mac);
+  - `evidence` writes Macrovana's and Rep, Mix, Burn's `checkin-evidence` for a date range;
+  - `homes`, `watches` and `vehicles` (`list`, `set`; `watches set-account`) are the monthly value routines' calls to Portfolio;
   - `decisions pull` / `decisions push` (on the owner's Mac) read and replace the decision register.
   `collect --current` collects the week in progress, and `collect --month` the last week of last month with the history to cover that month and the one before.
 - `routine/WEEKLY_REVIEW.md` holds the routine's steps and the narrative rules. The routine also has **read-only** Gmail, Google Calendar and Drive/Docs/Sheets/Slides connectors (write tools are excluded in the routine's connector settings) for week context in `## Beyond the apps` and `## Next week`. It also reads the `Budget <year>` sheet for the definitive month-end net worth, the wine storage sensors' alarm emails, restaurant reservations, the Location, school and partner calendars, and, through the Spotify connector's `search`, the week's podcasts. Most of that is context: `routine/WEEKLY_REVIEW.md` ("Editing") has the rule that a source is reported only when it has something to say. The routine's prompt just points at it.
@@ -127,12 +131,13 @@ Every form post needs the session cookie (`SameSite=Lax`) plus a token derived f
   - `GET /api/reviews?week=<monday>` returns that week's narrative text to the routine (ingest token; never the private link). `collect` reads last week's into `lastReview`, so each review can follow up on the one before.
   - `GET /r/<monday>?t=…` and `GET /archive?t=…` serve HMAC-signed private pages.
   - `POST /r/<monday>/commitments?t=…` (form fields `id`, `decision` = `accept`, `decline` or `undo`) records a choice on one of the commitments that review proposed and redirects back to the page. It takes the page's own link token and refuses a cross-site `Origin`.
-  - `POST /api/posts` takes the ingest token and a `{kind, key, text}` post, stores it and emails it at most once. A decision brief must name a decision in the register. `GET /p/<kind>/<key>?t=…` serves it.
+  - `POST /api/posts` takes the ingest token and a `{kind, key, text}` post, stores it and emails it at most once. A decision brief must name a decision in the register. `GET /p/<kind>/<key>?t=…` serves it. `GET /api/posts?kind=<kind>` lists the keys and `&key=<key>` returns one (ingest or notes token).
   - `GET /api/decisions` returns the register (ingest or notes token) with a `briefed` flag per decision; `PUT /api/decisions` replaces it (notes token only, so the cloud routines can read but never write it).
+  - `GET /api/context/checkin` returns the check-in's standing context (ingest or notes token); `PUT` replaces it (notes token only).
   - `GET /api/commitments?week=<monday>` returns that week's commitments and the earlier weeks' follow-through counts to the routine, with the ingest token. Each item carries `checkedOff` (true, false, or null when unknown) from Task Sidekick.
   - `PUT /api/notes/claude-code?week=<monday>` takes the notes token (`NOTES_TOKEN_SHA256`) and stores the Mac's summary as `DATA_DIR/notes/<monday>/claude-code.json`, replacing any earlier one. `GET /api/notes?week=<monday>` returns it to the routine with the ingest token. Notes are never shown on the review page or copied into the stored review.
   - `/summaries` (`src/summaries.js`, `src/google.js`) lets the owner read the stored Claude Code summaries behind Google sign-in. `GET /summaries/login` shows the Google Identity Services button; `POST /summaries/auth` checks the GIS double-submit CSRF token and verifies the ID token locally (RS256 against Google's cached JWKS; issuer, audience = `GOOGLE_CLIENT_ID`, expiry, `email_verified`, and the email on `SUMMARIES_ALLOWED_EMAILS`), then sets a 30-day `__Host-wr_summaries` cookie (HMAC with a key derived from `LINK_SECRET`; `HttpOnly; Secure; SameSite=Lax`). `GET /summaries` lists weeks with a summary, newest first; `GET /summaries/<monday>` shows one with links to the next older and newer. `POST /summaries/logout` needs a same-origin `Origin`. Unset `GOOGLE_CLIENT_ID` or allow-list = every `/summaries` route is a 404.
-  - `GET /api/sources/movies/weekly-summary?week=<monday>` and `/api/sources/wine/weekly-summary?week=<monday>` return the Letterboxd and CellarTracker weeks to the routine, with the ingest token.
+  - `GET /api/sources/movies/weekly-summary?week=<monday>` and `/api/sources/wine/weekly-summary?week=<monday>` return the Letterboxd and CellarTracker weeks to the routine, with the ingest token. `/api/sources/reminders/weekly-summary` and `/api/sources/weather/weekly-summary` do the same for reminders and weather.
   - `GET /health`.
 
 The site has no database access and no Claude key. It holds two secrets in plaintext: `TASKS_COMMITMENTS_TOKEN`, which works only on Task Sidekick's `/api/commitments`, and `CELLARTRACKER_PASSWORD`, which is sent only to CellarTracker and never appears in a log, an error or a response. The cloud routine has no database access either, and holds no tokens: they are network secrets on its cloud environment, added to requests by the agent proxy outside the session.
@@ -167,4 +172,4 @@ There are no dependencies to install. Each app's endpoint is tested in its own r
 
 Page links carry an HMAC token. There's no login, so anyone holding the link from the email can open that week's page. Pages send `Referrer-Policy: no-referrer`, `noindex` and `no-store`. Rotating `LINK_SECRET` invalidates every link. Reviews are stored as JSON files (mode 600) under `DATA_DIR/reviews`, and Mac notes under `DATA_DIR/notes` (files 600, folders 700). The `publish` response never includes the private link, so it stays out of the routine's transcript.
 
-The `/summaries` pages are the only ones with a login. They send `no-store`, `X-Robots-Tag: noindex`, `X-Frame-Options: DENY` and a CSP with `frame-ancestors 'none'`. Only the login page's CSP allows `https://accounts.google.com/gsi/` (script, frame, connect, style), and it sends `Referrer-Policy: strict-origin` because GIS checks the page origin; the other summaries pages send `no-referrer`. Removing an address from `SUMMARIES_ALLOWED_EMAILS` ends its session; rotating `LINK_SECRET` ends every session (and every review link). Failed sign-ins show only "This account can't view summaries." and log a short reason, never the token.
+The `/summaries`, `/home` and `/decisions` pages are the only ones with a login. The `/summaries` pages send `no-store`, `X-Robots-Tag: noindex`, `X-Frame-Options: DENY` and a CSP with `frame-ancestors 'none'`. Only the login page's CSP allows `https://accounts.google.com/gsi/` (script, frame, connect, style), and it sends `Referrer-Policy: strict-origin` because GIS checks the page origin; the other summaries pages send `no-referrer`. Removing an address from `SUMMARIES_ALLOWED_EMAILS` ends its session; rotating `LINK_SECRET` ends every session (and every review link). Failed sign-ins show only "This account can't view summaries." and log a short reason, never the token.
