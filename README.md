@@ -38,7 +38,6 @@ The Mac step adds a `## Beyond the apps` section: what the owner built in Claude
 | Ritual Cue | check-offs, misses, and habits that dropped off since last week |
 | Week of Us | tasks done, stuck (carried over at least twice) and overdue; next week's tasks and priorities, meals and logistics |
 | Journal | counts, mood and tags, plus the text of the week's non-private entries. The text is for the narrative only: the site stores and shows counts, and the 8-week history carries counts only. |
-
 | Portfolio | net worth at the week's close, the change split into deposits, accounts added or closed and market movement, month to date, the biggest movers, and which values are stale. The day-to-day estimate; the Budget sheet's month-ends, read through the Sheets connector, are the definitive figures. |
 | Reminders (`reminders`) | from the iPhone's latest snapshot, held by Task Sidekick: reminders completed and added in the week, by list, and what is open and overdue as of the snapshot. Titles are for the narrative only: the site stores and shows counts, like the journal. |
 | Weather (`weather`) | daily highs, lows and rain for the places in `WEATHER_PLACES` (Open-Meteo, no key). Context for the narrative only; it is never shown on the page or in the email. |

@@ -18,7 +18,7 @@ Draft from `README.md`. Jim owns the "accepted" list; correct it.
 
 ## Threats we defend against
 
-- One leaked token exposing everything: each app has its own read-only token; the ingest token can post reviews and read the two site-served sources, not app data.
+- One leaked token exposing everything: each app has its own read-only token; the ingest token can post reviews and read the four site-served sources, not app data.
 - The site holding more than it needs: journal text and reminder titles are used for the narrative only and never written to disk; the reminders snapshot is kept in memory for a few minutes.
 - Transcripts leaving the Mac: they never do.
 - The CellarTracker URL reaching a routine session, a log or an error message.
