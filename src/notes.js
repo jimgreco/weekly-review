@@ -14,6 +14,8 @@ export const MAX_NOTE_CHARS = 6000;
 /** Returns the Monday, or throws InvalidReview. */
 export function noteWeek(value) {
   try {
+    // Before the year 1000 the weeks counted back from it stop being YYYY-MM-DD.
+    if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value ?? '')) throw new Error('not a week');
     return weekRange(value).start;
   } catch {
     throw new InvalidReview('week must be a Monday (YYYY-MM-DD)');

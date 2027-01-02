@@ -66,6 +66,15 @@ test('notes PUT: needs the notes token; 404 when unset, wrong or the ingest toke
   assert.equal((await put(same, { headers: { ...json, ...ingestAuth } })).status, 404, 'a notes hash equal to the ingest hash is treated as off');
 });
 
+test('a week too early to count back from is a 400, not a server error', async () => {
+  const { handler } = await site();
+  // 0000-01-03 is a Monday; eight weeks of history before it has no four-digit year.
+  for (const url of ['/api/commitments', '/api/notes', '/api/reviews', '/api/sources/reminders/weekly-summary']) {
+    assert.equal((await call(handler, { url: `${url}?week=0000-01-03`, headers: ingestAuth })).status, 400, url);
+  }
+  assert.equal((await call(handler, { url: `/api/commitments?week=${WEEK}`, headers: ingestAuth })).status, 200);
+});
+
 test('notes PUT: validates week, text, content type and size', async () => {
   const { handler } = await site();
   const status = async (opts) => (await put(handler, opts)).status;
