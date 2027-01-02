@@ -453,3 +453,21 @@ test('weather: places, a week per place, and finished weeks fetched once', async
   assert.doesNotMatch(renderPage(review), /Weather|New York/);
   assert.deepEqual(headlines(review), []);
 });
+
+test('letterboxd: a broken or hostile feed is parsed in linear time', () => {
+  const entry = (description) => `<item><guid>g</guid><letterboxd:watchedDate>2026-12-01</letterboxd:watchedDate>`
+    + `<letterboxd:filmTitle>Heat</letterboxd:filmTitle><description>${description}</description></item>`;
+  const timed = (xml) => { const start = Date.now(); const entries = parseLetterboxdFeed(xml); return { entries, ms: Date.now() - start }; };
+  // Each of these took minutes: every "<item>" or "<" was scanned to the end of the document.
+  const unclosed = timed(`<rss>${'<item>'.repeat(300000)}`);
+  assert.equal(unclosed.entries.length, 0);
+  assert.ok(unclosed.ms < 1000, `unclosed items took ${unclosed.ms} ms`);
+  const brackets = timed(`<rss>${entry(`<![CDATA[Fine ${'<'.repeat(300000)}]]>`)}`);
+  assert.equal(brackets.entries.length, 1);
+  assert.ok(brackets.ms < 1000, `unclosed brackets took ${brackets.ms} ms`);
+  const escaped = timed(`<rss>${entry('&lt;'.repeat(300000))}`);
+  assert.ok(escaped.ms < 1000, `escaped brackets took ${escaped.ms} ms`);
+  // Ordinary and oddly nested markup still comes out as the same plain text.
+  const [film] = parseLetterboxdFeed(`<rss>${entry('<![CDATA[<p><img src="x"/></p> <p>Still <scr<b>ipt>great</p> <p>a < b</p>]]>')}<item>cut off`);
+  assert.equal(film.review, 'Still ipt>great a < b');
+});

@@ -45,6 +45,34 @@ function xmlField(item, tag) {
   return (cdata ? cdata[1] : decodeEntities(match[1])).trim();
 }
 
+// Removes every "<...>", as replace(/<[^>]*>/g, '') does, in one pass: the
+// regex rescans to the end from each "<" once no ">" is left, which takes
+// minutes on a long run of them.
+function stripTags(text) {
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const open = text.indexOf('<', at);
+    const close = open < 0 ? -1 : text.indexOf('>', open);
+    if (close < 0) return out + text.slice(at);
+    out += text.slice(at, open);
+    at = close + 1;
+  }
+}
+
+// Each "<item>...</item>" body. Found with indexOf so that a feed cut off
+// mid-item, or one with no closing tags at all, is read once, not once per item.
+function* feedItems(xml) {
+  let at = 0;
+  for (;;) {
+    const open = xml.indexOf('<item>', at);
+    const close = open < 0 ? -1 : xml.indexOf('</item>', open);
+    if (close < 0) return;
+    yield xml.slice(open + 6, close);
+    at = close + 7;
+  }
+}
+
 // The description is HTML: a poster image, then either the review or a
 // "Watched on …" line when there is none.
 function reviewText(html) {
@@ -56,7 +84,7 @@ function reviewText(html) {
   let before;
   do {
     before = stripped;
-    stripped = stripped.replace(/<[^>]*>/g, '');
+    stripped = stripTags(stripped);
   } while (stripped !== before);
   const text = decodeEntities(stripped)
     .split('\n').map((l) => l.trim()).filter(Boolean)
@@ -69,7 +97,7 @@ function reviewText(html) {
 export function parseLetterboxdFeed(xml) {
   if (typeof xml !== 'string' || !/<rss[\s>]/.test(xml)) throw new Error('not an RSS feed');
   const entries = [];
-  for (const [, item] of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+  for (const item of feedItems(xml)) {
     const date = xmlField(item, 'letterboxd:watchedDate');
     const title = xmlField(item, 'letterboxd:filmTitle');
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !title) continue;
